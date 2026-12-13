@@ -72,7 +72,8 @@
     mouse: { w: { x: 0, y: 0 }, s: { x: 0, y: 0 }, ctrl: false, shift: false, alt: false, inside: false },
     snapInfo: null, hoverPt: null, clipboard: null,
     newStyle: 'valley', fillMode: 'white', fillColor: '#9cc3e6', closePoly: true, textSize: 5,
-    divide: { mode: 'equal', n: 2, ratio: '1/3', dist: '10', action: 'points' }
+    divide: { mode: 'equal', n: 2, ratio: '1/3', dist: '10', action: 'points' },
+    node: null
   };
   const page = () => st.doc.pages[st.pageIdx];
   const findShape = (id) => page().shapes.find(s => s.id === id);
@@ -93,7 +94,7 @@
     st.doc = o.doc;
     st.pageIdx = Math.min(o.pageIdx, st.doc.pages.length - 1);
     st.sel = new Set([...st.sel].filter(id => findShape(id)));
-    st.drawing = null; st.drag = null;
+    st.drawing = null; st.drag = null; st.node = null;
     invalidate(); renderAll(); markDirty();
   }
   function undo() { if (!st.undo.length) return; st.redo.push(snapshot()); restore(st.undo.pop()); }
@@ -258,7 +259,15 @@
       case 'line': o += sq('p1', s.p1) + sq('p2', s.p2); break;
       case 'arc': o += sq('p1', s.p1) + sq('p2', s.p2) + ci('mid', G.arcMid(s.p1, s.p2, s.bulge), 'ctrl'); break;
       case 'bezier': o += ln(s.p1, s.c1) + ln(s.p2, s.c2) + sq('p1', s.p1) + sq('p2', s.p2) + ci('c1', s.c1, 'ctrl') + ci('c2', s.c2, 'ctrl'); break;
-      case 'polygon': s.points.forEach((p, i) => { o += sq('v' + i, p); }); break;
+      case 'polygon': {
+        const nd = getNode();
+        s.points.forEach((p, i) => {
+          const isEnd = !s.closed && (i === 0 || i === s.points.length - 1);
+          const cls = nd && nd.s === s && nd.i === i ? 'node sel' : 'node';
+          o += isEnd ? sq('v' + i, p, nd && nd.s === s && nd.i === i ? 'sel' : '') : ci('v' + i, p, cls);
+        });
+        break;
+      }
       case 'symbol': {
         const c = { x: s.x, y: s.y };
         const hp = symbolHandles(s, px);
@@ -419,6 +428,7 @@
     { id: 'polygon', label: 'Poligono', key: 'P', icon: '<path d="M12 3 L21 12 L12 21 L3 12 Z" fill="none" stroke="currentColor" stroke-width="2"/>' },
     { id: 'divide', label: 'Dividi', key: 'D', icon: '<path d="M3 12 L21 12" stroke="currentColor" stroke-width="2"/><circle cx="9" cy="12" r="2.4" fill="#d0342c"/><circle cx="15" cy="12" r="2.4" fill="#d0342c"/>' },
     { id: 'point', label: 'Punto', key: 'K', icon: '<path d="M12 4 L12 20 M4 12 L20 12" stroke="currentColor" stroke-width="1.5"/><circle cx="12" cy="12" r="3" fill="#d0342c"/>' },
+    { id: 'node', label: 'Nodo', key: 'N', icon: '<path d="M3 18 L12 7 L21 18" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><circle cx="12" cy="7" r="3" fill="#fff" stroke="#2f6fde" stroke-width="2"/>' },
     { id: 'text', label: 'Testo', key: 'T', icon: '<text x="12" y="19" text-anchor="middle" font-size="18" font-weight="bold" fill="currentColor" font-family="Georgia, serif">T</text>' }
   ];
   const TOOL_HINTS = {
@@ -428,6 +438,7 @@
     bezier: '1) inizio  2) fine  3) primo controllo  4) secondo controllo (Invio = simmetrico). Ctrl = blocca l\'angolo delle tangenti.',
     rect: 'Trascina o clicca due angoli opposti. Ctrl = quadrato.',
     polygon: 'Clic per aggiungere vertici (Ctrl = blocco angolo). Clic sul primo punto o doppio clic/Invio per finire. Backspace = togli ultimo.',
+    node: 'Clic su una linea per aggiungere un nodo (si aggancia a intersezioni e punti). Poi, con Seleziona, trascina il nodo per piegare la linea o usa "Spezza qui". Doppio clic su una linea con Seleziona = nuovo nodo.',
     divide: 'Clic su una linea, arco, Bézier o lato: viene divisa secondo le opzioni. Le misure partono dall\'estremo più vicino al clic.',
     point: 'Clic per inserire un punto di riferimento (si aggancia a intersezioni, estremi, linee).',
     text: 'Clic per inserire un testo, poi scrivilo nel pannello Proprietà.'
@@ -435,6 +446,7 @@
 
   function setTool(id) {
     st.tool = id;
+    st.node = null;
     st.drawing = null; st.snapInfo = null;
     if (id !== 'select') { st.sel.clear(); }
     $$('#tools button').forEach(b => b.classList.toggle('on', b.dataset.tool === id));
@@ -487,6 +499,15 @@
         let o = pv({ type: 'polygon', points: pts, closed: false, style: R.makeStyle(st.closePoly ? 'edge' : st.newStyle) });
         if (d.points.length >= 3 && screenDist(worldToScreen(d.cur), worldToScreen(d.points[0])) < 10) o += `<circle cx="${d.points[0].x}" cy="${d.points[0].y}" r="${7 * px}" fill="none" stroke="#2e7d32" stroke-width="${2 * px}" pointer-events="none"/>`;
         return o + d.points.map(p => dot(p)).join('');
+      }
+      case 'nodeprev': {
+        let o = '';
+        if (d.target) {
+          const s = findShape(d.target);
+          if (s) o += `<path d="${R.pathD(s)}" fill="none" stroke="#2f6fde" stroke-opacity="0.35" stroke-width="${5 * px}" pointer-events="none"/>`;
+        }
+        if (d.p) o += `<circle cx="${d.p.x}" cy="${d.p.y}" r="${4.5 * px}" fill="#fff" stroke="#2f6fde" stroke-width="${2 * px}" pointer-events="none"/>`;
+        return o;
       }
       case 'divide': {
         if (!d.target) return '';
@@ -555,11 +576,18 @@
     pushHistory();
     const act = st.divide.action;
     const shapes = page().shapes;
-    if (act === 'split') {
-      if (s.type === 'polygon') {
-        const ins = calc.points.map((p, i) => ({ p, t: calc.ts[i] })).sort((a, b) => a.t - b.t).map(o => o.p);
-        s.points.splice(calc.edge + 1, 0, ...ins.map(G.clone));
-      } else {
+    if ((act === 'nodes' || act === 'split') && (s.type === 'line' || s.type === 'polygon')) {
+      const ins = calc.points.map((p, i) => ({ p, t: calc.ts[i] })).sort((a, b) => a.t - b.t).map(o => o.p);
+      const edge = s.type === 'line' ? 0 : calc.edge;
+      asPolyline(s);
+      s.points.splice(edge + 1, 0, ...ins.map(G.clone));
+      if (act === 'split') {
+        const cuts = ins.map((_, k) => edge + 1 + k);
+        const parts = splitPolyAt(s, cuts);
+        replaceShape(s, parts);
+      } else st.sel = new Set([s.id]);
+    } else if (act === 'split' || act === 'nodes') {
+      {
         const parts = G.splitShape(s, calc.ts);
         const idx = shapes.indexOf(s);
         parts.forEach(p => { p.id = uid(); });
@@ -583,6 +611,149 @@
     invalidate();
     toast(`Divisione: ${calc.points.length} punt${calc.points.length === 1 ? 'o' : 'i'} (lunghezza ${fmt(calc.length, 2)} mm)`);
     renderAll();
+  }
+
+  // ---------- Nodi sulle linee ----------
+  // Una linea con nodi diventa una spezzata (poligono aperto) con lo stesso stile e le stesse frecce.
+  function getNode() {
+    if (!st.node) return null;
+    const s = findShape(st.node.id);
+    if (!s || s.type !== 'polygon' || !st.sel.has(s.id) || st.node.i < 0 || st.node.i >= s.points.length) return null;
+    return { s, i: st.node.i };
+  }
+  function asPolyline(s) {
+    if (s.type === 'line') {
+      s.type = 'polygon'; s.points = [s.p1, s.p2]; s.closed = false; s.fill = 'none';
+      delete s.p1; delete s.p2;
+    }
+    return s;
+  }
+  function simplifyPoly(s) {
+    if (s.type === 'polygon' && !s.closed && s.points.length === 2) {
+      s.type = 'line'; s.p1 = s.points[0]; s.p2 = s.points[1];
+      delete s.points; delete s.closed; delete s.fill;
+    }
+    return s;
+  }
+  function replaceShape(s, parts) {
+    const shapes = page().shapes, idx = shapes.indexOf(s);
+    parts.forEach(p => { p.id = p.id || uid(); });
+    shapes.splice(idx, 1, ...parts);
+    st.sel = new Set(parts.map(p => p.id));
+    st.node = null;
+  }
+  // Punto sulla forma dove inserire il nodo: preferisce un punto agganciato che giace sulla forma
+  function nodePointFor(s, raw) {
+    const snap = findSnap(raw, null);
+    if (snap) {
+      const r = G.nearestOnShape(s, snap.p);
+      if (r && r.d < 1e-6) return { p: G.clone(snap.p), t: r.t, edge: r.edge, snap };
+    }
+    const r = G.nearestOnShape(s, raw);
+    return { p: r.p, t: r.t, edge: r.edge, snap: null };
+  }
+  function insertNode(s, raw) {
+    const np = nodePointFor(s, raw);
+    if (s.type === 'arc' || s.type === 'bezier') {
+      if (np.t < 1e-6 || np.t > 1 - 1e-6) return null;
+      replaceShape(s, G.splitShape(s, [np.t]));
+      toast('Curva divisa in due parti nel nodo');
+      return null;
+    }
+    const edge = s.type === 'line' ? 0 : np.edge;
+    asPolyline(s);
+    const n = s.points.length;
+    const a = s.points[edge], b = s.points[(edge + 1) % n];
+    st.sel = new Set([s.id]);
+    if (G.dist(np.p, a) < 1e-6) { st.node = { id: s.id, i: edge }; return st.node; }
+    if (G.dist(np.p, b) < 1e-6) { st.node = { id: s.id, i: (edge + 1) % n }; return st.node; }
+    s.points.splice(edge + 1, 0, G.clone(np.p));
+    st.node = { id: s.id, i: edge + 1 };
+    return st.node;
+  }
+  // Spezza una spezzata/poligono nei nodi indicati (indici dei vertici)
+  function splitPolyAt(s, cuts) {
+    const pts = s.points, n = pts.length;
+    const seqs = [];
+    if (!s.closed) {
+      const c = [...new Set(cuts)].filter(i => i > 0 && i < n - 1).sort((a, b) => a - b);
+      let prev = 0;
+      for (const i of c) { seqs.push(pts.slice(prev, i + 1)); prev = i; }
+      seqs.push(pts.slice(prev));
+    } else {
+      const c = [...new Set(cuts)].filter(i => i >= 0 && i < n).sort((a, b) => a - b);
+      if (!c.length) return [s];
+      const rot = [...pts.slice(c[0]), ...pts.slice(0, c[0]), pts[c[0]]];
+      const cc = c.map(i => (i - c[0] + n) % n).filter(i => i > 0).concat([n]);
+      let prev = 0;
+      for (const i of cc) { seqs.push(rot.slice(prev, i + 1)); prev = i; }
+    }
+    const good = seqs.filter(q => q.length >= 2);
+    return good.map((q, k) => {
+      const style = Object.assign({}, s.style);
+      if (k > 0) style.arrowStart = 'none';
+      if (k < good.length - 1) style.arrowEnd = 'none';
+      return simplifyPoly({ id: uid(), type: 'polygon', closed: false, fill: 'none', points: q.map(G.clone), style });
+    });
+  }
+  function deleteNode() {
+    const nd = getNode(); if (!nd) return;
+    const { s, i } = nd;
+    if (s.points.length <= (s.closed ? 3 : 2)) { toast('Servono almeno ' + (s.closed ? 3 : 2) + ' nodi'); return; }
+    pushHistory();
+    s.points.splice(i, 1);
+    st.node = null;
+    simplifyPoly(s);
+    invalidate(); renderAll();
+  }
+  function splitAtNode() {
+    const nd = getNode(); if (!nd) return;
+    const { s, i } = nd;
+    if (!s.closed && (i === 0 || i === s.points.length - 1)) { toast('Non si può spezzare a un estremo'); return; }
+    pushHistory();
+    replaceShape(s, splitPolyAt(s, [i]));
+    invalidate(); renderAll();
+  }
+  function splitAllNodes() {
+    const polys = selectedShapes().filter(s => s.type === 'polygon');
+    if (!polys.length) return;
+    pushHistory();
+    const ids = [];
+    for (const s of polys) {
+      const parts = splitPolyAt(s, s.points.map((_, i) => i));
+      replaceShape(s, parts);
+      ids.push(...parts.map(p => p.id));
+    }
+    st.sel = new Set(ids);
+    invalidate(); renderAll();
+    toast(`Divisa in ${ids.length} segmenti`);
+  }
+  // Angolo (0..360, antiorario) tra il tratto precedente e quello successivo, misurato al nodo
+  function nodeTurn(s, i) {
+    const n = s.points.length;
+    const prev = s.points[(i - 1 + n) % n], cur = s.points[i], next = s.points[(i + 1) % n];
+    return G.mod360(G.dispAngle(cur, next) - G.dispAngle(cur, prev));
+  }
+  // Ruota (piega) tutta la parte della spezzata che segue il nodo
+  function rotateAfterNode(s, i, deg) {
+    const c = s.points[i];
+    for (let j = i + 1; j < s.points.length; j++) s.points[j] = G.rotate(s.points[j], c, deg);
+  }
+  function nodeCanBend(nd) { return nd && !nd.s.closed && nd.i > 0 && nd.i < nd.s.points.length - 1; }
+  function bendAtNode(deg) {
+    const nd = getNode(); if (!nodeCanBend(nd)) return;
+    pushHistory();
+    rotateAfterNode(nd.s, nd.i, deg);
+    invalidate(); renderCanvas(); renderProps(); scheduleThumbs();
+  }
+  function addMidNode() {
+    const s = selectedShapes()[0]; if (!s || s.type !== 'line') return;
+    pushHistory();
+    const m = G.lerp(s.p1, s.p2, 0.5);
+    asPolyline(s);
+    s.points.splice(1, 0, m);
+    st.node = { id: s.id, i: 1 };
+    invalidate(); renderAll();
   }
 
   // ---------- Gestione strumenti: pointer down / move / up ----------
@@ -645,6 +816,14 @@
         try { applyDivide(s, divideCalc(s, raw)); } catch (err) { toast('Errore: ' + err.message); }
         break;
       }
+      case 'node': {
+        const s = divideTargetAt(raw);
+        if (!s) return;
+        pushHistory();
+        insertNode(s, raw);
+        invalidate(); renderCanvas(); renderProps(); scheduleThumbs();
+        break;
+      }
     }
     renderOverlay();
   }
@@ -657,6 +836,16 @@
       if (['line', 'arc', 'bezier', 'rect', 'polygon', 'point', 'text'].includes(st.tool)) {
         const r = resolvePoint(raw, null);
         st.snapInfo = r.snap;
+      } else if (st.tool === 'node') {
+        const s = divideTargetAt(raw);
+        if (s) {
+          const np = nodePointFor(s, raw);
+          st.snapInfo = np.snap;
+          st.drawing = { tool: 'nodeprev', target: s.id, p: np.p };
+          renderOverlay();
+          st.drawing = null;
+          return;
+        }
       } else if (st.tool === 'divide') {
         const s = divideTargetAt(raw);
         if (s) {
@@ -810,9 +999,14 @@
     const sel = selectedShapes();
     if (hEl && sel.length === 1) {
       st.drag = { kind: 'handle', key: hEl.dataset.handle, id: sel[0].id, orig: clone(sel[0]), pushed: false };
+      const k = hEl.dataset.handle;
+      const prevNode = st.node;
+      st.node = k[0] === 'v' && sel[0].type === 'polygon' ? { id: sel[0].id, i: parseInt(k.slice(1), 10) } : null;
+      if (JSON.stringify(prevNode) !== JSON.stringify(st.node)) { renderOverlay(); renderProps(); }
       return;
     }
     const hit = e.target.closest && e.target.closest('[data-id]');
+    st.node = null;
     if (hit) {
       const id = hit.dataset.id;
       if (e.shiftKey) {
@@ -1086,6 +1280,13 @@
       const hit = under && under.closest && under.closest('[data-id]');
       if (!hit) return;
       const s = findShape(hit.dataset.id);
+      if (s && (s.type === 'line' || s.type === 'polygon' || s.type === 'arc' || s.type === 'bezier')) {
+        st.drag = null;
+        pushHistory();
+        insertNode(s, screenToWorld(evtScreen(e).x, evtScreen(e).y));
+        invalidate(); renderCanvas(); renderProps(); scheduleThumbs();
+        return;
+      }
       const el = s && (s.type === 'text' ? $('#props textarea[data-k="text"]') : $('#props input[data-k="params.text"]'));
       if (el) { el.focus(); el.select(); }
     }
@@ -1148,6 +1349,7 @@
         if (st.drawing.points.length > 1) st.drawing.points.pop(); else st.drawing = null;
         renderOverlay(); return;
       }
+      if (st.tool === 'select' && getNode()) { deleteNode(); e.preventDefault(); return; }
       deleteSelection(); e.preventDefault(); return;
     }
     if (k.startsWith('Arrow')) {
@@ -1222,9 +1424,10 @@
       if (dv.mode === 'dist') h += `<label class="row col">Distanza (mm) dall'estremo vicino <input type="text" id="div-dist" value="${esc(dv.dist)}" placeholder="es. 10; 25"></label>`;
       h += `<div class="sub">Azione</div><div class="seg" id="div-action">
         <button data-action="points" class="${dv.action === 'points' ? 'on' : ''}">Punti</button>
+        <button data-action="nodes" class="${dv.action === 'nodes' ? 'on' : ''}">Nodi</button>
         <button data-action="split" class="${dv.action === 'split' ? 'on' : ''}">Spezza</button>
         <button data-action="pinch" class="${dv.action === 'pinch' ? 'on' : ''}">Segni</button></div>
-        <p class="hint"><b>Punti</b>: aggiunge punti di riferimento agganciabili. <b>Spezza</b>: divide la linea in segmenti separati. <b>Segni</b>: brevi pieghe segnate (pinch) nei punti.</p>`;
+        <p class="hint"><b>Punti</b>: aggiunge punti di riferimento agganciabili. <b>Nodi</b>: inserisce nodi sulla linea (poi trascinali per piegarla o spezzala ai nodi). <b>Spezza</b>: divide la linea in segmenti separati. <b>Segni</b>: brevi pieghe segnate (pinch) nei punti.</p>`;
     }
     if (t === 'select') h += `<p class="hint">${TOOL_HINTS.select}</p>`;
     box.innerHTML = h;
@@ -1307,7 +1510,7 @@
       return;
     }
     const TYPE_NAMES = { line: 'Linea', arc: 'Arco', bezier: 'Curva di Bézier', polygon: 'Poligono', text: 'Testo', symbol: 'Simbolo', point: 'Punto' };
-    $('#props-title').textContent = sel.length === 1 ? (sel[0].type === 'symbol' ? 'Simbolo: ' + ((SYM.get(sel[0].symbol) || {}).name || '') : TYPE_NAMES[sel[0].type]) : `${sel.length} oggetti selezionati`;
+    $('#props-title').textContent = sel.length === 1 ? (sel[0].type === 'symbol' ? 'Simbolo: ' + ((SYM.get(sel[0].symbol) || {}).name || '') : (sel[0].type === 'polygon' && !sel[0].closed ? 'Linea con nodi' : TYPE_NAMES[sel[0].type])) : `${sel.length} oggetti selezionati`;
     let h = `<div class="btn-row">
       <button data-cmd="duplicate" title="Ctrl+D">Duplica</button>
       <button data-cmd="delete" class="danger" title="Canc">Elimina</button></div>
@@ -1319,6 +1522,7 @@
       <button data-cmd="mirrorV" title="Specchia verticalmente">⇅ Specchia</button>
       <button data-cmd="rotL" title="Ruota in senso antiorario del passo angolare">⟲ ${settings.angleStep}°</button>
       <button data-cmd="rotR" title="Ruota in senso orario del passo angolare">⟳ ${settings.angleStep}°</button></div>`;
+    h += '<!--NODE-->';
     const withStyle = sel.filter(s => s.style);
     if (withStyle.length === sel.length) h += styleControls(sel);
     if (sel.length === 1) {
@@ -1327,6 +1531,7 @@
         h += xy('Inizio', 'p1', s.p1) + xy('Fine', 'p2', s.p2);
         h += row('Lunghezza (mm)', numIn('_length', G.dist(s.p1, s.p2), 0.5, 'min="0"'));
         h += row('Angolo (°)', numIn('_angle', G.dispAngle(s.p1, s.p2), 0.5));
+        h += `<div class="btn-row"><button data-cmd="addMidNode" title="Aggiunge un nodo a metà della linea">+ Nodo al centro</button><button data-cmd="reverse">Inverti verso</button></div>`;
       } else if (s.type === 'arc') {
         h += xy('Inizio', 'p1', s.p1) + xy('Fine', 'p2', s.p2);
         const g = G.arcGeom(s.p1, s.p2, s.bulge);
@@ -1338,14 +1543,28 @@
         h += `<div class="btn-row"><button data-cmd="reverse">Inverti verso</button></div>`;
       } else if (s.type === 'polygon') {
         const fm = !s.fill || s.fill === 'none' ? 'none' : s.fill.toLowerCase() === '#ffffff' ? 'white' : 'color';
-        h += '<div class="sub">Carta</div>';
+        h += `<div class="sub">${s.closed ? 'Carta' : 'Nodi'}</div>`;
         h += `<label class="check"><input type="checkbox" data-k="closed" data-rerender="1" ${s.closed ? 'checked' : ''}> Forma chiusa</label>`;
         if (s.closed) {
           h += row('Riempimento', `<select data-k="_fill" data-rerender="1">${opt('none', 'Nessuno', fm)}${opt('white', 'Bianco', fm)}${opt('color', 'Colore', fm)}</select>`);
           if (fm === 'color') h += row('Colore', `<input type="color" data-k="fill" value="${s.fill}">`);
         }
-        h += `<p class="hint">${s.points.length} vertici. Trascina le maniglie per modificarli.</p>`;
-        h += `<div class="btn-row"><button data-cmd="reverse">Inverti verso</button></div>`;
+        let tot = 0; const pl = G.shapePolyline(s); for (let i = 0; i < pl.length - 1; i++) tot += G.dist(pl[i], pl[i + 1]);
+        h += `<p class="hint">${s.points.length} nodi · lunghezza ${fmt(tot, 2)} mm. Trascina un nodo per piegare la linea; clic su un nodo per selezionarlo. Doppio clic sulla linea = nuovo nodo.</p>`;
+        const nd = getNode();
+        if (nd && nd.s === s) {
+          const mainH = h; h = '';
+          h += `<div class="sub">Nodo ${nd.i + 1} di ${s.points.length}</div>`;
+          h += `<div class="xy"><span>x</span>${numIn('_node.x', s.points[nd.i].x, 0.5)}<span>y</span>${numIn('_node.y', s.points[nd.i].y, 0.5)}</div>`;
+          if (nodeCanBend(nd) || (s.closed)) {
+            const turn = nodeTurn(s, nd.i);
+            h += row('Angolo al nodo (°)', numIn('_nodeAngle', Math.min(turn, 360 - turn), 0.5, `min="0" max="180"${nodeCanBend(nd) ? '' : ' disabled'}`));
+          }
+          if (nodeCanBend(nd)) h += `<div class="btn-row"><button data-cmd="bendL" title="Ruota in senso antiorario il tratto dopo il nodo">⟲ Piega ${settings.angleStep}°</button><button data-cmd="bendR" title="Ruota in senso orario il tratto dopo il nodo">⟳ Piega ${settings.angleStep}°</button></div>`;
+          h += `<div class="btn-row"><button data-cmd="splitAtNode">✂ Spezza qui</button><button data-cmd="delNode" class="danger" title="Canc">Elimina nodo</button></div>`;
+          h = mainH.replace('<!--NODE-->', h);
+        }
+        h += `<div class="btn-row">${s.points.length > 2 || s.closed ? '<button data-cmd="splitAllNodes">✂ Spezza a tutti i nodi</button>' : ''}<button data-cmd="reverse">Inverti verso</button></div>`;
       } else if (s.type === 'text') {
         h += `<label class="row col">Testo<textarea data-k="text" rows="3">${esc(s.text)}</textarea></label>`;
         h += row('Dimensione (mm)', numIn('size', s.size || 5, 0.5, 'min="0.5"'));
@@ -1432,6 +1651,17 @@
     if (k === '_angle' && s.type === 'line') { const L = G.dist(s.p1, s.p2); s.p2 = G.add(s.p1, G.mul(G.dirFromDisp(v), L)); return; }
     if (k === '_span' && s.type === 'arc') { const sp = Math.max(-359, Math.min(359, v)); s.bulge = G.bulgeForSpan(G.rad(sp)); return; }
     if (k === '_fill' && s.type === 'polygon') { s.fill = v === 'none' ? 'none' : v === 'white' ? '#ffffff' : (s.fill && s.fill !== 'none' && s.fill.toLowerCase() !== '#ffffff' ? s.fill : st.fillColor); return; }
+    if (k.startsWith('_node.') || k === '_nodeAngle') {
+      const nd = getNode(); if (!nd || nd.s !== s) return;
+      if (k === '_node.x') s.points[nd.i].x = v;
+      else if (k === '_node.y') s.points[nd.i].y = v;
+      else if (nodeCanBend(nd)) {
+        const cur = nodeTurn(s, nd.i);
+        const target = cur <= 180 ? Math.max(0, Math.min(180, v)) : 360 - Math.max(0, Math.min(180, v));
+        rotateAfterNode(s, nd.i, target - cur);
+      }
+      return;
+    }
     if (k.startsWith('_pos.')) { if (k === '_pos.x') s.x = v; else s.y = v; return; }
     if (k.startsWith('params.')) { if (s.type !== 'symbol') return; s.params = s.params || {}; s.params[k.slice(7)] = v; return; }
     setPath(s, k, v);
@@ -1713,7 +1943,7 @@
   }
   function showHelp() {
     const rows = [
-      ['V L C B R P D K T', 'Strumenti: seleziona, linea, arco, Bézier, rettangolo, poligono, dividi, punto, testo'],
+      ['V L C B R P N D K T', 'Strumenti: seleziona, linea, arco, Bézier, rettangolo, poligono, nodo, dividi, punto, testo'],
       ['Ctrl (tenuto)', 'Blocca l\'angolo ai multipli del passo (e agli angoli aggiuntivi). Sulle curve blocca la tangente; sul rettangolo crea un quadrato; durante lo spostamento vincola la direzione'],
       ['Alt (tenuto)', 'Disattiva l\'aggancio ai punti'],
       ['Maiusc + clic', 'Aggiungi / togli dalla selezione'],
@@ -1726,6 +1956,7 @@
       ['Rotellina', 'Zoom (Maiusc = scorrimento orizzontale)'],
       ['Tasto centrale o Spazio + trascina', 'Sposta la vista'],
       ['+ / − / 0', 'Zoom avanti / indietro / adatta pagina'],
+      ['N / doppio clic su una linea', 'Aggiunge un nodo: trascinalo per piegare la linea, Canc per eliminarlo, "Spezza qui" per dividerla'],
       ['Invio / tasto destro', 'Termina poligono o Bézier'],
       ['Esc', 'Annulla il disegno in corso / deseleziona']
     ];
@@ -1750,6 +1981,9 @@
     mirrorH: () => transformSelection('mirrorH'), mirrorV: () => transformSelection('mirrorV'),
     rotL: () => transformSelection('rotate', Number(settings.angleStep) || 90),
     rotR: () => transformSelection('rotate', -(Number(settings.angleStep) || 90)),
+    addMidNode, splitAtNode, splitAllNodes, delNode: deleteNode,
+    bendL: () => bendAtNode(Number(settings.angleStep) || 90),
+    bendR: () => bendAtNode(-(Number(settings.angleStep) || 90)),
     flipArc: () => { pushHistory(); for (const s of selectedShapes()) if (s.type === 'arc') s.bulge = -s.bulge; invalidate(); renderAll(); },
     reverse: () => {
       pushHistory();

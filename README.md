@@ -20,6 +20,13 @@ Editor per Windows per disegnare **diagrammi origami** ed esportarli in **SVG** 
   - una distanza in mm dall'estremo più vicino al clic,
 
   aggiungendo **punti** agganciabili, **spezzando** la linea in segmenti oppure creando **segni** (pinch).
+- **Nodi sulle linee** (strumento Nodo `N`, oppure doppio clic su una linea con Seleziona): il nodo si aggancia a
+  intersezioni e punti e trasforma la linea in una spezzata che mantiene stile e frecce.
+  - Trascina un nodo per **piegare** la linea (Ctrl = blocco angolo rispetto al nodo precedente).
+  - Dal pannello: coordinate del nodo, **angolo esatto al nodo**, pulsanti "Piega ±passo" che ruotano il tratto successivo.
+  - **Spezza qui** (al nodo selezionato), **Spezza a tutti i nodi**, **Elimina nodo** (Canc).
+  - Sugli archi e sulle Bézier, il nodo divide la curva in due curve.
+  - Lo strumento Dividi ha l'azione **Nodi**: inserisce nodi nei punti di divisione (parti uguali, rapporto, distanza).
 - **Stili di piega**: bordo carta, valle (tratteggio), monte (tratto-punto-punto), piega segnata, x-ray, linee guida;
   punte di freccia piena (valle), mezza (monte), aperta, vuota (apri/spingi) su qualsiasi linea o curva.
 - **Tavolozza di simboli** da trascinare nel diagramma: piega a valle/monte, piega e riapri, apri, piega dietro, ripeti,
@@ -35,7 +42,7 @@ Editor per Windows per disegnare **diagrammi origami** ed esportarli in **SVG** 
 
 | Tasto | Azione |
 |---|---|
-| V L C B R P D K T | Seleziona, Linea, Arco, Bézier, Rettangolo, Poligono, Dividi, Punto, Testo |
+| V L C B R P N D K T | Seleziona, Linea, Arco, Bézier, Rettangolo, Poligono, Nodo, Dividi, Punto, Testo |
 | Ctrl (tenuto) | Blocco angolo |
 | Alt (tenuto) | Disattiva aggancio |
 | Canc / Frecce | Elimina / sposta (Maiusc 5 mm, Alt 0,1 mm) |

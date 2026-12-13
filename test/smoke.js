@@ -147,6 +147,58 @@ function assert(cond, msg) { if (!cond) throw new Error('FALLITO: ' + msg); cons
   assert(!s.some(o => o.style && o.style.dash === 'mountain'), 'Ctrl+Z annulla');
   await page.keyboard.press('Control+y');
 
+  // 11b) NODI: aggiungi un nodo su una nuova linea, piegala trascinando il nodo, imposta l'angolo, spezza
+  await page.keyboard.press('l');
+  await clickAt(140, 230); await clickAt(190, 230);
+  const lineId = (await shapes()).slice(-1)[0].id;
+  await page.keyboard.press('n');
+  await clickAt(165, 230.3);
+  let poly = (await shapes()).find(o => o.id === lineId);
+  assert(poly.type === 'polygon' && !poly.closed && poly.points.length === 3, 'strumento Nodo: la linea ora ha 3 nodi');
+  const dOn = await page.evaluate((pl) => OD.G.nearestOnSeg(pl.points[1], pl.points[0], pl.points[2]).d, poly);
+  assert(dOn < 1e-9, 'il nodo giace esattamente sulla linea');
+  // trascina il nodo centrale con Ctrl (blocco angolo rispetto al nodo precedente)
+  await page.keyboard.press('v');
+  await clickAt(150, 230.4);                      // seleziona la spezzata
+  const nodeP = poly.points[1];
+  const ns = await toScreen(nodeP.x, nodeP.y);
+  await page.mouse.move(ns.x, ns.y); await page.mouse.down();
+  await page.keyboard.down('Control');
+  const tgt = await toScreen(nodeP.x + 10, nodeP.y - 9);
+  await page.mouse.move(tgt.x, tgt.y, { steps: 6 });
+  await page.mouse.up(); await page.keyboard.up('Control');
+  poly = (await shapes()).find(o => o.id === lineId);
+  const a1 = await page.evaluate((pl) => OD.G.dispAngle(pl.points[0], pl.points[1]), poly);
+  assert(Math.abs(a1 / 22.5 - Math.round(a1 / 22.5)) < 1e-9 && a1 > 1, `nodo trascinato: linea piegata, primo tratto a ${a1.toFixed(2)}°`);
+  assert(await page.evaluate(() => OD.app.st.node && OD.app.st.node.i === 1), 'nodo selezionato');
+  // angolo esatto al nodo dal pannello
+  await page.fill('#props input[data-k="_nodeAngle"]', '90');
+  await page.press('#props input[data-k="_nodeAngle"]', 'Enter');
+  poly = (await shapes()).find(o => o.id === lineId);
+  const ang90 = await page.evaluate((pl) => { const G = OD.G; const u = G.sub(pl.points[0], pl.points[1]), v = G.sub(pl.points[2], pl.points[1]); return G.deg(Math.acos(G.dot(u, v) / G.len(u) / G.len(v))); }, poly);
+  assert(Math.abs(ang90 - 90) < 1e-6, `angolo al nodo impostato a 90° (${ang90.toFixed(4)})`);
+  // spezza al nodo
+  const nBefore = (await shapes()).length;
+  await page.click('#props button[data-cmd="splitAtNode"]');
+  s = await shapes();
+  assert(s.length === nBefore + 1 && !s.some(o => o.id === lineId) && s.slice(-2).every(o => o.type === 'line'), 'Spezza qui: due linee separate');
+  // Dividi con azione "Nodi" + Spezza a tutti i nodi
+  await page.keyboard.press('d');
+  await page.click('#div-mode button[data-mode="equal"]');
+  await page.click('#tool-options button[data-n="4"]');
+  await page.click('#div-action button[data-action="nodes"]');
+  const lastL = s[s.length - 1];
+  const q = await page.evaluate((l) => OD.G.lerp(l.p1, l.p2, 0.4), lastL);
+  await clickAt(q.x, q.y);
+  poly = (await shapes()).find(o => o.id === lastL.id);
+  assert(poly.type === 'polygon' && poly.points.length === 5, 'Dividi → Nodi: 3 nodi inseriti (4 parti)');
+  await page.keyboard.press('v');
+  await page.evaluate((id) => { OD.app.st.sel = new Set([id]); OD.app.renderAll(); }, lastL.id);
+  const before2 = (await shapes()).length;
+  await page.click('#props button[data-cmd="splitAllNodes"]');
+  assert((await shapes()).length === before2 + 3, 'Spezza a tutti i nodi: 4 segmenti');
+  await page.keyboard.press('Escape');
+
   // 12) seconda pagina + esportazioni
   await page.click('button[data-cmd="dupPage"]');
   const nPages = await page.evaluate(() => OD.app.st.doc.pages.length);

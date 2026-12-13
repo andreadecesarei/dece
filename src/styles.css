@@ -125,3 +125,8 @@ input.mini { width: 56px; margin-left: 6px; }
 .handle { fill: #fff; stroke: var(--accent); cursor: move; }
 .handle.ctrl { fill: #ffe9b3; stroke: #c98a00; }
 .handle.rot { fill: #e8f5e9; stroke: #2e7d32; }
+.handle.node { fill: #fff; stroke: var(--accent); }
+.handle.sel { fill: var(--accent); stroke: #fff; }
+#right { overflow: hidden; }
+#palette-section { flex: 0 1 auto; max-height: 46%; overflow-y: auto; }
+#props-section { flex: 1 1 0; overflow-y: auto; min-height: 120px; }
