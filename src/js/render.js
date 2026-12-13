@@ -285,5 +285,25 @@
     return out + '</svg>\n';
   };
 
+  // Documento HTML con una pagina di stampa per ogni pagina del diagramma (per l'esportazione PDF)
+  R.pdfHtml = (doc, pages) => {
+    const { width: w, height: h } = doc.page;
+    const body = pages.map((p) => {
+      const svg = R.exportPage(doc, p).replace(/^<\?xml[^>]*>\s*/, '')
+        .replace(/width="[^"]*mm" height="[^"]*mm"/, `width="${f(w)}mm" height="${f(h)}mm"`);
+      return `<div class="pg">${svg}</div>`;
+    }).join('\n');
+    return `<!DOCTYPE html><html><head><meta charset="utf-8"><title>${esc(doc.title || 'Diagramma origami')}</title>
+<style>
+@page { size: ${f(w)}mm ${f(h)}mm; margin: 0; }
+html, body { margin: 0; padding: 0; background: #fff; }
+.pg { width: ${f(w)}mm; height: ${f(h)}mm; overflow: hidden; break-after: page; page-break-after: always; }
+.pg:last-child { break-after: auto; page-break-after: auto; }
+.pg svg { display: block; width: ${f(w)}mm; height: ${f(h)}mm; }
+</style></head><body>
+${body}
+</body></html>`;
+  };
+
   OD.R = R;
 })();

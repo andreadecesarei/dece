@@ -213,6 +213,19 @@ function assert(cond, msg) { if (!cond) throw new Error('FALLITO: ' + msg); cons
   }
   assert((multi.match(/<inkscape:page /g) || []).length === 2, 'SVG multipagina contiene 2 pagine Inkscape');
 
+  // 12b) PDF: documento di stampa con una pagina per pagina del diagramma
+  await page.click('button[data-cmd="exportPdf"]');
+  assert(await page.isVisible('#modal input[name=pdf][value=all]'), 'finestra Esporta PDF aperta');
+  await page.click('#modal [data-modal=cancel]');
+  const html = await page.evaluate(() => OD.app.pdfHtml(true));
+  const pdfPage = await browser.newPage();
+  await pdfPage.setContent(html);
+  const pdf = await pdfPage.pdf({ preferCSSPageSize: true, printBackground: true });
+  await pdfPage.close();
+  fs.writeFileSync(path.join(outDir, 'export.pdf'), pdf);
+  const nPdf = (pdf.toString('latin1').match(/\/Type\s*\/Page[^s]/g) || []).length;
+  assert(nPdf === 2, `PDF con ${nPdf} pagine (attese 2)`);
+
   // 13) salva/ricarica progetto
   const json = await page.evaluate(() => JSON.stringify(OD.app.st.doc));
   await page.evaluate((j) => OD.app.loadFromText(j, null), json);

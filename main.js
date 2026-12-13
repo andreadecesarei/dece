@@ -2,6 +2,7 @@
 const { app, BrowserWindow, ipcMain, dialog, Menu, shell } = require('electron');
 const path = require('path');
 const fs = require('fs');
+const os = require('os');
 
 let win = null;
 let dirty = false;
@@ -104,6 +105,31 @@ ipcMain.handle('open-file', async (_e, { filters }) => {
 
 ipcMain.handle('read-path', async (_e, p) => {
   return { path: p, content: await fs.promises.readFile(p, 'utf8') };
+});
+
+ipcMain.handle('export-pdf', async (_e, { html, defaultPath, filePath }) => {
+  let target = filePath;
+  if (!target) {
+    const r = await dialog.showSaveDialog(win, { defaultPath, filters: [{ name: 'Documento PDF', extensions: ['pdf'] }] });
+    if (r.canceled || !r.filePath) return null;
+    target = r.filePath;
+  }
+  const tmp = path.join(os.tmpdir(), `origami-pdf-${process.pid}-${Date.now()}.html`);
+  await fs.promises.writeFile(tmp, html, 'utf8');
+  const pdfWin = new BrowserWindow({ show: false, webPreferences: { sandbox: true, javascript: false, contextIsolation: true } });
+  try {
+    await pdfWin.loadFile(tmp);
+    const data = await pdfWin.webContents.printToPDF({
+      printBackground: true,
+      preferCSSPageSize: true,
+      margins: { top: 0, bottom: 0, left: 0, right: 0 }
+    });
+    await fs.promises.writeFile(target, data);
+    return target;
+  } finally {
+    pdfWin.destroy();
+    fs.promises.unlink(tmp).catch(() => {});
+  }
 });
 
 ipcMain.on('quit-now', () => { forceClose = true; if (win) win.close(); });

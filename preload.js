@@ -7,6 +7,7 @@ contextBridge.exposeInMainWorld('native', {
   saveFilesToFolder: (opts) => ipcRenderer.invoke('save-files-to-folder', opts),
   openFile: (opts) => ipcRenderer.invoke('open-file', opts),
   readPath: (p) => ipcRenderer.invoke('read-path', p),
+  exportPdf: (opts) => ipcRenderer.invoke('export-pdf', opts),
   setDirty: (v) => ipcRenderer.send('set-dirty', v),
   setTitle: (t) => ipcRenderer.send('set-title', t),
   onOpenPath: (cb) => ipcRenderer.on('open-path', (_e, p) => cb(p))

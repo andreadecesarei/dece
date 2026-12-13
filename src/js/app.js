@@ -1320,7 +1320,7 @@
       const key = k.toLowerCase();
       const map = {
         z: () => (e.shiftKey ? redo() : undo()), y: redo, s: () => (e.shiftKey ? saveProject(true) : saveProject(false)),
-        o: openProject, n: newProject, e: () => (e.shiftKey ? exportMultiDialog() : exportPage())
+        o: openProject, n: newProject, e: () => (e.shiftKey ? exportMultiDialog() : exportPage()), p: exportPdfDialog
       };
       if (map[key]) { e.preventDefault(); map[key](); return; }
       if (isTyping()) return;
@@ -1874,6 +1874,40 @@
   }
   const safeName = (s) => String(s || '').replace(/[\\/:*?"<>|]+/g, '_').trim();
 
+  function exportPdfDialog() {
+    const n = st.doc.pages.length;
+    openModal(`
+      <h2>Esporta in PDF</h2>
+      <label class="opt"><input type="radio" name="pdf" value="all" checked><div><b>Tutte le pagine (${n})</b>
+        <small>Un unico PDF con una pagina per ogni pagina del diagramma, formato ${st.doc.page.width}×${st.doc.page.height} mm.</small></div></label>
+      <label class="opt"><input type="radio" name="pdf" value="current"><div><b>Solo la pagina corrente</b>
+        <small>${esc(page().name || '')}</small></div></label>
+      <p class="hint">Il PDF è vettoriale: linee nitide a qualsiasi ingrandimento e testo selezionabile. Le guide e i punti di riferimento seguono le impostazioni di esportazione del documento.</p>
+      <div class="actions"><button data-modal="cancel">Annulla</button><button class="accent" data-modal="ok">Esporta PDF</button></div>`,
+      async (ok) => {
+        if (!ok) return;
+        const all = ($('#modal input[name=pdf]:checked') || {}).value !== 'current';
+        closeModal();
+        const pages = all ? st.doc.pages : [page()];
+        const html = R.pdfHtml(st.doc, pages);
+        const name = all ? `${baseName()}.pdf` : `${baseName()}-${safeName(page().name) || 'pagina-' + (st.pageIdx + 1)}.pdf`;
+        if (native && native.exportPdf) {
+          try {
+            toast('Creazione del PDF…');
+            const p = await native.exportPdf({ html, defaultPath: name });
+            if (p) toast('PDF esportato: ' + p.split(/[\\/]/).pop());
+          } catch (err) { toast('Errore nella creazione del PDF: ' + err.message); }
+        } else {
+          // Versione browser: stampa tramite un iframe nascosto (scegliere "Salva come PDF")
+          const fr = document.createElement('iframe');
+          fr.style.cssText = 'position:fixed;width:0;height:0;border:0;left:-10px;top:-10px';
+          document.body.appendChild(fr);
+          fr.srcdoc = html;
+          fr.onload = () => { fr.contentWindow.focus(); fr.contentWindow.print(); setTimeout(() => fr.remove(), 2000); };
+        }
+      });
+  }
+
   function exportPage() {
     const p = page();
     saveSvg(`${baseName()}-${safeName(p.name) || 'pagina-' + (st.pageIdx + 1)}.svg`, R.exportPage(st.doc, p));
@@ -1953,6 +1987,7 @@
       ['Ctrl+Z / Ctrl+Y', 'Annulla / ripeti'],
       ['Ctrl+S / Ctrl+O / Ctrl+N', 'Salva / apri / nuovo progetto'],
       ['Ctrl+E / Ctrl+Maiusc+E', 'Esporta SVG pagina / multipagina'],
+      ['Ctrl+P', 'Esporta in PDF (tutte le pagine o solo quella corrente)'],
       ['Rotellina', 'Zoom (Maiusc = scorrimento orizzontale)'],
       ['Tasto centrale o Spazio + trascina', 'Sposta la vista'],
       ['+ / − / 0', 'Zoom avanti / indietro / adatta pagina'],
@@ -1970,7 +2005,7 @@
   // ------------------------------------------------------------------
   const CMDS = {
     new: newProject, open: openProject, save: () => saveProject(false), saveAs: () => saveProject(true),
-    exportPage, exportMulti: exportMultiDialog, undo, redo,
+    exportPage, exportMulti: exportMultiDialog, exportPdf: exportPdfDialog, undo, redo,
     zoomIn: () => { const r = svg.getBoundingClientRect(); zoomAt(1.25, r.width / 2, r.height / 2); },
     zoomOut: () => { const r = svg.getBoundingClientRect(); zoomAt(0.8, r.width / 2, r.height / 2); },
     zoomFit, help: showHelp,
@@ -2017,5 +2052,5 @@
   if (!native) window.addEventListener('beforeunload', (e) => { if (st.dirty) { e.preventDefault(); e.returnValue = ''; } });
 
   // Interfaccia minima per test automatici e debug
-  window.OD.app = { st, settings, setTool, renderAll, exportPage: () => R.exportPage(st.doc, page()), exportMulti: (m) => R.exportMulti(st.doc, m), loadFromText, zoomFit };
+  window.OD.app = { st, settings, setTool, renderAll, exportPage: () => R.exportPage(st.doc, page()), exportMulti: (m) => R.exportMulti(st.doc, m), pdfHtml: (all) => R.pdfHtml(st.doc, all === false ? [page()] : st.doc.pages), loadFromText, zoomFit };
 })();

@@ -36,6 +36,8 @@ Editor per Windows per disegnare **diagrammi origami** ed esportarli in **SVG** 
 - **Più pagine** con formato comune (A4, A5, A3, Letter, quadrata, personalizzato) e griglia guida dei passi (non esportata).
 - **Esportazione SVG**: pagina corrente, un unico SVG multipagina (pagine vere in Inkscape 1.2+), un unico SVG con pagine
   impilate (compatibile ovunque) o un file SVG per pagina.
+- **Esportazione PDF** (Ctrl+P): tutte le pagine in un unico PDF oppure solo la pagina corrente. Il PDF è vettoriale,
+  ha il formato pagina del documento e il testo resta selezionabile.
 - Progetti salvati in formato `.origami` (JSON), annulla/ripeti, copia/incolla anche tra pagine, specchia/ruota la selezione.
 
 ## Scorciatoie principali
@@ -50,6 +52,7 @@ Editor per Windows per disegnare **diagrammi origami** ed esportarli in **SVG** 
 | Ctrl+C / X / V / D | Copia / taglia / incolla / duplica |
 | Ctrl+S / Ctrl+O / Ctrl+N | Salva / apri / nuovo |
 | Ctrl+E / Ctrl+Maiusc+E | Esporta SVG pagina / multipagina |
+| Ctrl+P | Esporta PDF |
 | Rotellina, tasto centrale o Spazio+trascina | Zoom, spostamento vista |
 | F1 | Guida rapida |
 
