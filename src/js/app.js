@@ -1,0 +1,1787 @@
+// Origami Diagrammer - logica dell'editor
+(function () {
+  'use strict';
+  const { G, R } = OD;
+  const SYM = OD.Symbols;
+  const $ = (q, el) => (el || document).querySelector(q);
+  const $$ = (q, el) => Array.from((el || document).querySelectorAll(q));
+  const native = window.native || null;
+  const esc = R.esc;
+  const fmt = (n, d) => { const k = Math.pow(10, d == null ? 3 : d); const v = Math.round(n * k) / k; return Object.is(v, -0) ? 0 : v; };
+  const uid = () => 's' + Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-3);
+  const clone = (o) => JSON.parse(JSON.stringify(o));
+  const safeParse = (s) => { try { return JSON.parse(s) || {}; } catch (e) { return {}; } };
+
+  // ------------------------------------------------------------------
+  // Impostazioni persistenti (preferenze dell'utente)
+  // ------------------------------------------------------------------
+  const SETTINGS_KEY = 'od-settings-v1';
+  const DEFAULT_SETTINGS = {
+    angleStep: 22.5, angleCustom: '',
+    snapPoints: true, snapInt: true, snapMid: true, snapOn: true,
+    snapGrid: false, gridSize: 5, showGrid: false
+  };
+  const settings = Object.assign({}, DEFAULT_SETTINGS, safeParse(localStorage.getItem(SETTINGS_KEY)));
+  const saveSettings = () => { try { localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings)); } catch (e) { /* ignora */ } };
+  const ANGLE_PRESETS = [11.25, 15, 22.5, 30, 45, 90];
+
+  let angleCache = null;
+  function angleCands() {
+    if (!angleCache) {
+      const custom = String(settings.angleCustom || '').split(/[;,\s]+/).map(v => { try { return G.evalExpr(v); } catch (e) { return NaN; } }).filter(v => isFinite(v));
+      angleCache = G.angleCandidates(Number(settings.angleStep) || 0, custom);
+    }
+    return angleCache;
+  }
+
+  // ------------------------------------------------------------------
+  // Documento
+  // ------------------------------------------------------------------
+  const PAGE_SIZES = { A4: [210, 297], A5: [148, 210], A3: [297, 420], Letter: [215.9, 279.4], Quadrata: [210, 210] };
+
+  function newPage(n) { return { id: uid(), name: 'Pagina ' + n, shapes: [] }; }
+  function newDoc() {
+    return {
+      app: 'origami-diagrammer', version: 1, title: 'Diagramma origami',
+      page: { size: 'A4', orientation: 'portrait', width: 210, height: 297 },
+      settings: { exportPoints: false, exportBackground: true, dashScale: 1, layout: { show: true, cols: 2, rows: 3, margin: 12 } },
+      pages: [newPage(1)]
+    };
+  }
+  function normalizeDoc(d) {
+    const base = newDoc();
+    if (!d || !Array.isArray(d.pages) || !d.pages.length) throw new Error('File non valido: nessuna pagina');
+    d.page = Object.assign(base.page, d.page || {});
+    d.settings = Object.assign(base.settings, d.settings || {});
+    d.settings.layout = Object.assign({ show: true, cols: 2, rows: 3, margin: 12 }, d.settings.layout || {});
+    d.pages.forEach((p, i) => {
+      p.id = p.id || uid(); p.name = p.name || 'Pagina ' + (i + 1); p.shapes = Array.isArray(p.shapes) ? p.shapes : [];
+      p.shapes.forEach(s => { s.id = s.id || uid(); });
+    });
+    return d;
+  }
+
+  // ------------------------------------------------------------------
+  // Stato
+  // ------------------------------------------------------------------
+  const st = {
+    doc: newDoc(), pageIdx: 0, tool: 'select', sel: new Set(),
+    view: { zoom: 3, x: 40, y: 30 },
+    filePath: null, dirty: false, undo: [], redo: [],
+    drawing: null, drag: null, pan: null, space: false,
+    mouse: { w: { x: 0, y: 0 }, s: { x: 0, y: 0 }, ctrl: false, shift: false, alt: false, inside: false },
+    snapInfo: null, hoverPt: null, clipboard: null,
+    newStyle: 'valley', fillMode: 'white', fillColor: '#9cc3e6', closePoly: true, textSize: 5,
+    divide: { mode: 'equal', n: 2, ratio: '1/3', dist: '10', action: 'points' }
+  };
+  const page = () => st.doc.pages[st.pageIdx];
+  const findShape = (id) => page().shapes.find(s => s.id === id);
+  const selectedShapes = () => page().shapes.filter(s => st.sel.has(s.id));
+
+  // ------------------------------------------------------------------
+  // Cronologia (annulla / ripeti)
+  // ------------------------------------------------------------------
+  const snapshot = () => JSON.stringify({ doc: st.doc, pageIdx: st.pageIdx });
+  function pushHistory() {
+    st.undo.push(snapshot());
+    if (st.undo.length > 300) st.undo.shift();
+    st.redo = [];
+    markDirty();
+  }
+  function restore(snap) {
+    const o = JSON.parse(snap);
+    st.doc = o.doc;
+    st.pageIdx = Math.min(o.pageIdx, st.doc.pages.length - 1);
+    st.sel = new Set([...st.sel].filter(id => findShape(id)));
+    st.drawing = null; st.drag = null;
+    invalidate(); renderAll(); markDirty();
+  }
+  function undo() { if (!st.undo.length) return; st.redo.push(snapshot()); restore(st.undo.pop()); }
+  function redo() { if (!st.redo.length) return; st.undo.push(snapshot()); restore(st.redo.pop()); }
+
+  function markDirty(v) {
+    st.dirty = v === undefined ? true : v;
+    if (native) native.setDirty(st.dirty);
+    updateTitle();
+  }
+  function baseName() {
+    if (st.filePath) return st.filePath.split(/[\\/]/).pop().replace(/\.origami$/i, '');
+    return (st.doc.title || 'diagramma').replace(/[\\/:*?"<>|]+/g, '_');
+  }
+  function updateTitle() {
+    const name = st.filePath ? st.filePath.split(/[\\/]/).pop() : 'Senza titolo';
+    const t = `${st.dirty ? '• ' : ''}${name} — Origami Diagrammer`;
+    document.title = t;
+    if (native) native.setTitle(t);
+  }
+
+  // ------------------------------------------------------------------
+  // Vista
+  // ------------------------------------------------------------------
+  const svg = $('#canvas'), wrap = $('#canvas-wrap'), viewport = $('#viewport');
+  const contentG = $('#content'), hitG = $('#hit'), overlayG = $('#overlay'), guidesG = $('#layout-guides');
+
+  function applyView() {
+    const v = st.view;
+    viewport.setAttribute('transform', `translate(${v.x} ${v.y}) scale(${v.zoom})`);
+    $('#zoom-label').textContent = Math.round(v.zoom / 3.7795 * 100) + '%';
+  }
+  function screenToWorld(sx, sy) { return { x: (sx - st.view.x) / st.view.zoom, y: (sy - st.view.y) / st.view.zoom }; }
+  function worldToScreen(p) { return { x: p.x * st.view.zoom + st.view.x, y: p.y * st.view.zoom + st.view.y }; }
+  function evtScreen(e) { const r = svg.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; }
+  function zoomAt(factor, sx, sy) {
+    const v = st.view;
+    const nz = Math.max(0.3, Math.min(80, v.zoom * factor));
+    const w = screenToWorld(sx, sy);
+    v.zoom = nz; v.x = sx - w.x * nz; v.y = sy - w.y * nz;
+    applyView(); renderCanvas();
+  }
+  function zoomFit() {
+    const r = svg.getBoundingClientRect();
+    const { width, height } = st.doc.page;
+    const pad = 30;
+    const z = Math.max(0.3, Math.min((r.width - pad * 2) / width, (r.height - pad * 2) / height));
+    st.view.zoom = z;
+    st.view.x = (r.width - width * z) / 2;
+    st.view.y = (r.height - height * z) / 2;
+    applyView(); renderCanvas();
+  }
+
+  // ------------------------------------------------------------------
+  // Rendering
+  // ------------------------------------------------------------------
+  function renderAll() {
+    renderCanvas();
+    renderPages();
+    renderProps();
+    renderToolOptions();
+    updateTitle();
+  }
+
+  function renderCanvas() {
+    const { width: W, height: H } = st.doc.page;
+    const px = 1 / st.view.zoom;
+    for (const id of ['#page-bg', '#grid-rect']) { const el = $(id); el.setAttribute('width', W); el.setAttribute('height', H); }
+    const gs = Math.max(0.5, Number(settings.gridSize) || 5);
+    const pat = $('#grid-pattern');
+    pat.setAttribute('width', gs); pat.setAttribute('height', gs);
+    $('#grid-path').setAttribute('d', `M ${gs} 0 L 0 0 0 ${gs}`);
+    $('#grid-path').setAttribute('stroke-width', fmt(px, 4));
+    $('#grid-rect').style.display = settings.showGrid ? '' : 'none';
+
+    // guide di impaginazione (non esportate)
+    const L = st.doc.settings.layout;
+    let g = '';
+    if (L.show) {
+      const m = Number(L.margin) || 0, cols = Math.max(1, L.cols | 0), rows = Math.max(1, L.rows | 0);
+      const cw = (W - 2 * m) / cols, rh = (H - 2 * m) / rows;
+      g += `<rect x="${m}" y="${m}" width="${W - 2 * m}" height="${H - 2 * m}" fill="none" stroke="#9db8e8" stroke-width="${px}" stroke-dasharray="${4 * px} ${3 * px}"/>`;
+      for (let i = 1; i < cols; i++) g += `<line x1="${m + i * cw}" y1="${m}" x2="${m + i * cw}" y2="${H - m}" stroke="#c6d6f2" stroke-width="${px}" stroke-dasharray="${4 * px} ${3 * px}"/>`;
+      for (let j = 1; j < rows; j++) g += `<line x1="${m}" y1="${m + j * rh}" x2="${W - m}" y2="${m + j * rh}" stroke="#c6d6f2" stroke-width="${px}" stroke-dasharray="${4 * px} ${3 * px}"/>`;
+    }
+    guidesG.innerHTML = g;
+
+    contentG.innerHTML = R.pageContent(page(), { dashScale: st.doc.settings.dashScale, pointRadius: 3 * px });
+    renderHit();
+    renderOverlay();
+  }
+
+  function renderHit() {
+    const px = 1 / st.view.zoom;
+    const rank = { polygon: 0, line: 1, arc: 1, bezier: 1, text: 2, symbol: 3, point: 4 };
+    const shapes = page().shapes.map((s, i) => [s, i]).sort((a, b) => (rank[a[0].type] - rank[b[0].type]) || (a[1] - b[1]));
+    let h = '';
+    for (const [s] of shapes) {
+      if (s.type === 'line' || s.type === 'arc' || s.type === 'bezier' || s.type === 'polygon') {
+        h += `<path data-id="${s.id}" d="${R.pathD(s)}" fill="none" stroke="transparent" stroke-width="${fmt(10 * px, 4)}" pointer-events="stroke"/>`;
+      } else if (s.type === 'text') {
+        const b = R.shapeBBox(s);
+        h += `<rect data-id="${s.id}" x="${b.x}" y="${b.y}" width="${b.w}" height="${b.h}" fill="transparent" pointer-events="all"/>`;
+      } else if (s.type === 'symbol') {
+        const d = SYM.get(s.symbol); const b = d ? d.box : [-10, -10, 20, 20];
+        h += `<g transform="${R.symbolTransform(s)}"><rect data-id="${s.id}" x="${b[0]}" y="${b[1]}" width="${b[2]}" height="${b[3]}" fill="transparent" pointer-events="all"/></g>`;
+      } else if (s.type === 'point') {
+        h += `<circle data-id="${s.id}" cx="${s.x}" cy="${s.y}" r="${fmt(6 * px, 4)}" fill="transparent" pointer-events="all"/>`;
+      }
+    }
+    hitG.innerHTML = h;
+    hitG.style.pointerEvents = (st.tool === 'select') ? '' : 'none';
+  }
+
+  const SNAP_LABELS = { end: 'estremo', point: 'punto', int: 'intersezione', mid: 'punto medio', on: 'sulla linea', grid: 'griglia', angle: 'angolo' };
+
+  function renderOverlay() {
+    const px = 1 / st.view.zoom;
+    const A = '#2f6fde';
+    let o = '';
+    const sel = selectedShapes();
+    for (const s of sel) {
+      if (G.isCurve(s) || s.type === 'polygon') {
+        o += `<path d="${R.pathD(s)}" fill="none" stroke="${A}" stroke-opacity="0.45" stroke-width="${fmt(4 * px, 4)}" pointer-events="none"/>`;
+      } else {
+        const b = R.shapeBBox(s), m = 2 * px;
+        o += `<rect x="${b.x - m}" y="${b.y - m}" width="${b.w + 2 * m}" height="${b.h + 2 * m}" fill="none" stroke="${A}" stroke-width="${px}" stroke-dasharray="${3 * px} ${2 * px}" pointer-events="none"/>`;
+      }
+    }
+    if (sel.length === 1 && st.tool === 'select') o += handlesFor(sel[0], px);
+    if (sel.length > 1) {
+      const b = unionBBox(sel), m = 3 * px;
+      o += `<rect x="${b.x - m}" y="${b.y - m}" width="${b.w + 2 * m}" height="${b.h + 2 * m}" fill="none" stroke="${A}" stroke-width="${px}" stroke-dasharray="${5 * px} ${3 * px}" pointer-events="none"/>`;
+    }
+    o += drawingPreview(px);
+    if (st.drag && st.drag.kind === 'box') {
+      const a = st.drag.start, b = st.drag.cur;
+      o += `<rect x="${Math.min(a.x, b.x)}" y="${Math.min(a.y, b.y)}" width="${Math.abs(a.x - b.x)}" height="${Math.abs(a.y - b.y)}" fill="${A}" fill-opacity="0.08" stroke="${A}" stroke-width="${px}" pointer-events="none"/>`;
+    }
+    const si = st.snapInfo;
+    if (si && si.p) {
+      const p = si.p, r = 5 * px, c = '#d0342c';
+      if (si.kind === 'int' || /\+int/.test(si.kind)) o += `<path d="M ${p.x - r} ${p.y - r} L ${p.x + r} ${p.y + r} M ${p.x - r} ${p.y + r} L ${p.x + r} ${p.y - r}" stroke="${c}" stroke-width="${1.5 * px}" pointer-events="none"/>`;
+      else if (si.kind === 'mid') o += `<path d="M ${p.x} ${p.y - r} L ${p.x + r} ${p.y + r} L ${p.x - r} ${p.y + r} Z" fill="none" stroke="${c}" stroke-width="${1.5 * px}" pointer-events="none"/>`;
+      else if (si.kind === 'angle') o += '';
+      else o += `<rect x="${p.x - r}" y="${p.y - r}" width="${2 * r}" height="${2 * r}" fill="none" stroke="${c}" stroke-width="${1.5 * px}" pointer-events="none"/>`;
+    }
+    overlayG.innerHTML = o;
+    $('#status-snap').textContent = si ? snapLabel(si.kind) : '';
+  }
+  function snapLabel(kind) {
+    if (!kind) return '';
+    return kind.split('+').map(k => SNAP_LABELS[k] || k).join(' + ');
+  }
+
+  function handlesFor(s, px) {
+    const sq = (key, p, cls) => `<rect class="handle ${cls || ''}" data-handle="${key}" x="${p.x - 4 * px}" y="${p.y - 4 * px}" width="${8 * px}" height="${8 * px}" stroke-width="${1.3 * px}"/>`;
+    const ci = (key, p, cls) => `<circle class="handle ${cls || ''}" data-handle="${key}" cx="${p.x}" cy="${p.y}" r="${4.5 * px}" stroke-width="${1.3 * px}"/>`;
+    const ln = (a, b) => `<line x1="${a.x}" y1="${a.y}" x2="${b.x}" y2="${b.y}" stroke="#c98a00" stroke-width="${px}" pointer-events="none"/>`;
+    let o = '';
+    switch (s.type) {
+      case 'line': o += sq('p1', s.p1) + sq('p2', s.p2); break;
+      case 'arc': o += sq('p1', s.p1) + sq('p2', s.p2) + ci('mid', G.arcMid(s.p1, s.p2, s.bulge), 'ctrl'); break;
+      case 'bezier': o += ln(s.p1, s.c1) + ln(s.p2, s.c2) + sq('p1', s.p1) + sq('p2', s.p2) + ci('c1', s.c1, 'ctrl') + ci('c2', s.c2, 'ctrl'); break;
+      case 'polygon': s.points.forEach((p, i) => { o += sq('v' + i, p); }); break;
+      case 'symbol': {
+        const c = { x: s.x, y: s.y };
+        const hp = symbolHandles(s, px);
+        o += `<line x1="${c.x}" y1="${c.y}" x2="${hp.rot.x}" y2="${hp.rot.y}" stroke="#2e7d32" stroke-width="${px}" pointer-events="none"/>`;
+        o += ci('rot', hp.rot, 'rot') + sq('scale', hp.scale);
+        break;
+      }
+    }
+    return o;
+  }
+  function symbolRadius(s) {
+    const d = SYM.get(s.symbol); const b = d ? d.box : [-10, -10, 20, 20];
+    return Math.max(Math.hypot(b[0], b[1]), Math.hypot(b[0] + b[2], b[1]), Math.hypot(b[0], b[1] + b[3]), Math.hypot(b[0] + b[2], b[1] + b[3])) * (s.scale || 1);
+  }
+  function symbolHandles(s, px) {
+    const c = { x: s.x, y: s.y }, rr = symbolRadius(s);
+    return {
+      rot: G.add(c, G.mul(G.dirFromDisp((s.rotation || 0) + 90), rr + 14 * px)),
+      scale: G.add(c, G.mul(G.dirFromDisp((s.rotation || 0) - 45), rr))
+    };
+  }
+  function unionBBox(shapes) {
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+    for (const s of shapes) { const b = R.shapeBBox(s); x0 = Math.min(x0, b.x); y0 = Math.min(y0, b.y); x1 = Math.max(x1, b.x + b.w); y1 = Math.max(y1, b.y + b.h); }
+    return { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
+  }
+
+  // ------------------------------------------------------------------
+  // Aggancio (snap)
+  // ------------------------------------------------------------------
+  let snapCache = null;
+  function invalidate() { snapCache = null; }
+  function getSnapData(excl) {
+    const key = excl && excl.size ? [...excl].sort().join(',') : '';
+    if (snapCache && snapCache.key === key && snapCache.page === page()) return snapCache;
+    const pts = [], segs = [];
+    for (const s of page().shapes) {
+      if (excl && excl.has(s.id)) continue;
+      switch (s.type) {
+        case 'line':
+          pts.push({ p: s.p1, kind: 'end' }, { p: s.p2, kind: 'end' }, { p: G.lerp(s.p1, s.p2, 0.5), kind: 'mid' });
+          segs.push({ a: s.p1, b: s.p2, id: s.id });
+          break;
+        case 'arc': case 'bezier': {
+          pts.push({ p: s.p1, kind: 'end' }, { p: s.p2, kind: 'end' });
+          if (s.type === 'arc') pts.push({ p: G.arcMid(s.p1, s.p2, s.bulge), kind: 'mid' });
+          const pl = G.shapePolyline(s, 48);
+          for (let i = 0; i < pl.length - 1; i++) segs.push({ a: pl[i], b: pl[i + 1], id: s.id });
+          break;
+        }
+        case 'polygon': {
+          const pl = G.shapePolyline(s);
+          s.points.forEach(p => pts.push({ p, kind: 'end' }));
+          for (let i = 0; i < pl.length - 1; i++) {
+            segs.push({ a: pl[i], b: pl[i + 1], id: s.id + ':' + i });
+            pts.push({ p: G.lerp(pl[i], pl[i + 1], 0.5), kind: 'mid' });
+          }
+          break;
+        }
+        case 'point': pts.push({ p: { x: s.x, y: s.y }, kind: 'point' }); break;
+        case 'symbol': pts.push({ p: { x: s.x, y: s.y }, kind: 'point' }); break;
+      }
+    }
+    // intersezioni
+    const bb = segs.map(s => [Math.min(s.a.x, s.b.x), Math.min(s.a.y, s.b.y), Math.max(s.a.x, s.b.x), Math.max(s.a.y, s.b.y)]);
+    const baseId = (id) => String(id).split(':')[0];
+    for (let i = 0; i < segs.length; i++) {
+      for (let j = i + 1; j < segs.length; j++) {
+        const A = segs[i], B = segs[j];
+        if (A.id === B.id) continue;
+        if (baseId(A.id) === baseId(B.id) && String(A.id).indexOf(':') < 0) continue; // stessa curva
+        const a = bb[i], b = bb[j];
+        if (a[2] < b[0] - 1e-9 || b[2] < a[0] - 1e-9 || a[3] < b[1] - 1e-9 || b[3] < a[1] - 1e-9) continue;
+        const r = G.segIntersect(A.a, A.b, B.a, B.b);
+        if (r) pts.push({ p: r.p, kind: 'int' });
+      }
+    }
+    snapCache = { key, page: page(), pts, segs };
+    return snapCache;
+  }
+
+  function kindEnabled(kind) {
+    if (kind === 'end' || kind === 'point') return settings.snapPoints;
+    if (kind === 'int') return settings.snapInt;
+    if (kind === 'mid') return settings.snapMid;
+    return true;
+  }
+
+  function findSnap(raw, excl) {
+    if (st.mouse.alt) return null;
+    const tol = 10 / st.view.zoom;
+    const data = getSnapData(excl);
+    let best = null, bs = Infinity;
+    for (const c of data.pts) {
+      if (!kindEnabled(c.kind)) continue;
+      const d = G.dist(raw, c.p);
+      if (d > tol) continue;
+      const score = d + (c.kind === 'mid' ? tol * 0.35 : 0) + (c.kind === 'int' ? tol * 0.05 : 0);
+      if (score < bs) { bs = score; best = { p: G.clone(c.p), kind: c.kind }; }
+    }
+    if (best) return best;
+    if (settings.snapOn) {
+      let bd = tol * 0.7;
+      for (const sg of data.segs) {
+        const r = G.nearestOnSeg(raw, sg.a, sg.b);
+        if (r.d < bd) { bd = r.d; best = { p: r.p, kind: 'on' }; }
+      }
+      if (best) return best;
+    }
+    if (settings.snapGrid) {
+      const g = Math.max(0.5, Number(settings.gridSize) || 5);
+      return { p: { x: Math.round(raw.x / g) * g, y: Math.round(raw.y / g) * g }, kind: 'grid' };
+    }
+    return null;
+  }
+
+  // Risolve il punto del cursore: blocco angolo (Ctrl) relativo a origin + aggancio
+  function resolvePoint(raw, origin, excl) {
+    if (st.mouse.ctrl && origin) {
+      const c = G.constrainToAngle(origin, raw, angleCands());
+      let p = c.p, kind = 'angle';
+      if (!st.mouse.alt) {
+        const tol = 10 / st.view.zoom;
+        const data = getSnapData(excl);
+        let best = null, bd = tol;
+        for (const sp of data.pts) {
+          if (!kindEnabled(sp.kind)) continue;
+          const v = G.sub(sp.p, origin);
+          const along = G.dot(v, c.dir);
+          if (along <= 1e-6) continue;
+          if (Math.abs(G.cross(c.dir, v)) > 1e-3) continue;
+          const d = G.dist(sp.p, p);
+          if (d < bd) { bd = d; best = { p: G.clone(sp.p), kind: sp.kind }; }
+        }
+        for (const sg of data.segs) {
+          const h = G.raySegIntersect(origin, c.dir, sg.a, sg.b);
+          if (!h) continue;
+          const d = G.dist(h.p, p);
+          if (d < bd - 1e-9) { bd = d; best = { p: h.p, kind: 'int' }; }
+        }
+        if (best) { p = best.p; kind = 'angle+' + best.kind; }
+      }
+      return { p, snap: { p, kind }, angle: c.angle };
+    }
+    const s = findSnap(raw, excl);
+    return s ? { p: s.p, snap: s } : { p: G.clone(raw), snap: null };
+  }
+
+  // ------------------------------------------------------------------
+  // Strumenti di disegno
+  // ------------------------------------------------------------------
+  const TOOLS = [
+    { id: 'select', label: 'Seleziona', key: 'V', icon: '<path d="M6 3 L6 19 L10 15 L13 21.5 L15.5 20.5 L12.6 14.3 L18 14 Z" fill="currentColor"/>' },
+    { id: 'line', label: 'Linea', key: 'L', icon: '<path d="M4 20 L20 4" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>' },
+    { id: 'arc', label: 'Arco', key: 'C', icon: '<path d="M4 19 Q12 -1 20 19" fill="none" stroke="currentColor" stroke-width="2"/>' },
+    { id: 'bezier', label: 'Bézier', key: 'B', icon: '<path d="M3 19 C 7 3, 15 23, 21 5" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="7" cy="3" r="1.6" fill="currentColor"/><circle cx="15" cy="23" r="1.6" fill="currentColor"/>' },
+    { id: 'rect', label: 'Rettangolo', key: 'R', icon: '<rect x="4" y="5" width="16" height="14" fill="none" stroke="currentColor" stroke-width="2"/>' },
+    { id: 'polygon', label: 'Poligono', key: 'P', icon: '<path d="M12 3 L21 12 L12 21 L3 12 Z" fill="none" stroke="currentColor" stroke-width="2"/>' },
+    { id: 'divide', label: 'Dividi', key: 'D', icon: '<path d="M3 12 L21 12" stroke="currentColor" stroke-width="2"/><circle cx="9" cy="12" r="2.4" fill="#d0342c"/><circle cx="15" cy="12" r="2.4" fill="#d0342c"/>' },
+    { id: 'point', label: 'Punto', key: 'K', icon: '<path d="M12 4 L12 20 M4 12 L20 12" stroke="currentColor" stroke-width="1.5"/><circle cx="12" cy="12" r="3" fill="#d0342c"/>' },
+    { id: 'text', label: 'Testo', key: 'T', icon: '<text x="12" y="19" text-anchor="middle" font-size="18" font-weight="bold" fill="currentColor" font-family="Georgia, serif">T</text>' }
+  ];
+  const TOOL_HINTS = {
+    select: 'Clic per selezionare (Maiusc = aggiungi), trascina per spostare o per selezionare un\'area. Trascina le maniglie per modificare (Ctrl = blocco angolo).',
+    line: 'Clic sul punto iniziale e clic sul punto finale (o trascina). Ctrl = blocco angolo, Alt = senza aggancio.',
+    arc: '1) punto iniziale  2) punto finale  3) muovi per la curvatura e clic. Ctrl = blocca corda / tangente.',
+    bezier: '1) inizio  2) fine  3) primo controllo  4) secondo controllo (Invio = simmetrico). Ctrl = blocca l\'angolo delle tangenti.',
+    rect: 'Trascina o clicca due angoli opposti. Ctrl = quadrato.',
+    polygon: 'Clic per aggiungere vertici (Ctrl = blocco angolo). Clic sul primo punto o doppio clic/Invio per finire. Backspace = togli ultimo.',
+    divide: 'Clic su una linea, arco, Bézier o lato: viene divisa secondo le opzioni. Le misure partono dall\'estremo più vicino al clic.',
+    point: 'Clic per inserire un punto di riferimento (si aggancia a intersezioni, estremi, linee).',
+    text: 'Clic per inserire un testo, poi scrivilo nel pannello Proprietà.'
+  };
+
+  function setTool(id) {
+    st.tool = id;
+    st.drawing = null; st.snapInfo = null;
+    if (id !== 'select') { st.sel.clear(); }
+    $$('#tools button').forEach(b => b.classList.toggle('on', b.dataset.tool === id));
+    svg.classList.toggle('tool-select', id === 'select');
+    $('#status-hint').textContent = TOOL_HINTS[id] || '';
+    renderToolOptions();
+    renderCanvas();
+    renderProps();
+  }
+
+  function newShapeStyle(presetKey) { return R.makeStyle(presetKey || st.newStyle); }
+  function polygonFill() { return st.fillMode === 'none' ? 'none' : st.fillMode === 'white' ? '#ffffff' : st.fillColor; }
+
+  function addShape(s, select) {
+    s.id = s.id || uid();
+    page().shapes.push(s);
+    if (select) st.sel = new Set([s.id]);
+    invalidate();
+    return s;
+  }
+
+  function measureText(a, b) {
+    return `L ${fmt(G.dist(a, b), 2)} mm · ${fmt(G.dispAngle(a, b), 2)}°`;
+  }
+  function setMeasure(t) { $('#status-measure').textContent = t || ''; }
+
+  function screenDist(a, b) { return Math.hypot(a.x - b.x, a.y - b.y); }
+
+  // anteprima del disegno in corso
+  function drawingPreview(px) {
+    const d = st.drawing;
+    if (!d) return '';
+    const ds = st.doc.settings.dashScale;
+    const pv = (s) => `<g opacity="0.85" pointer-events="none">${R.shapeSVG(s, { dashScale: ds })}</g>`;
+    const thin = (a, b) => `<line x1="${a.x}" y1="${a.y}" x2="${b.x}" y2="${b.y}" stroke="#2f6fde" stroke-width="${px}" stroke-dasharray="${3 * px} ${2 * px}" pointer-events="none"/>`;
+    const dot = (p, c) => `<circle cx="${p.x}" cy="${p.y}" r="${3.5 * px}" fill="${c || '#2f6fde'}" pointer-events="none"/>`;
+    switch (d.tool) {
+      case 'line': return pv({ type: 'line', p1: d.p1, p2: d.p2, style: newShapeStyle() }) + dot(d.p1);
+      case 'arc':
+        if (d.stage === 1) return thin(d.p1, d.p2) + dot(d.p1);
+        return pv({ type: 'arc', p1: d.p1, p2: d.p2, bulge: d.bulge, style: newShapeStyle() }) + thin(d.p1, d.p2) + dot(d.p1) + dot(d.p2);
+      case 'bezier': {
+        if (d.stage === 1) return thin(d.p1, d.p2) + dot(d.p1);
+        return pv({ type: 'bezier', p1: d.p1, c1: d.c1, c2: d.c2, p2: d.p2, style: newShapeStyle() }) +
+          thin(d.p1, d.c1) + thin(d.p2, d.c2) + dot(d.p1) + dot(d.p2) + dot(d.c1, '#c98a00') + dot(d.c2, '#c98a00');
+      }
+      case 'rect': return pv(rectShape(d.p1, d.p2));
+      case 'polygon': {
+        const pts = d.points.concat([d.cur]);
+        let o = pv({ type: 'polygon', points: pts, closed: false, style: R.makeStyle(st.closePoly ? 'edge' : st.newStyle) });
+        if (d.points.length >= 3 && screenDist(worldToScreen(d.cur), worldToScreen(d.points[0])) < 10) o += `<circle cx="${d.points[0].x}" cy="${d.points[0].y}" r="${7 * px}" fill="none" stroke="#2e7d32" stroke-width="${2 * px}" pointer-events="none"/>`;
+        return o + d.points.map(p => dot(p)).join('');
+      }
+      case 'divide': {
+        if (!d.target) return '';
+        const s = findShape(d.target);
+        if (!s) return '';
+        let o = `<path d="${R.pathD(d.calc.base)}" fill="none" stroke="#d0342c" stroke-opacity="0.35" stroke-width="${5 * px}" pointer-events="none"/>`;
+        o += dot(d.calc.from, '#2e7d32');
+        for (const p of d.calc.points) o += `<circle cx="${p.x}" cy="${p.y}" r="${4 * px}" fill="#d0342c" stroke="#fff" stroke-width="${px}" pointer-events="none"/>`;
+        return o;
+      }
+    }
+    return '';
+  }
+
+  function rectShape(a, b) {
+    return {
+      type: 'polygon', closed: true, fill: polygonFill(), style: R.makeStyle('edge'),
+      points: [{ x: a.x, y: a.y }, { x: b.x, y: a.y }, { x: b.x, y: b.y }, { x: a.x, y: b.y }]
+    };
+  }
+
+  // ---------- Divisione ----------
+  function parseList(str) {
+    return String(str).split(';').map(s => s.trim()).filter(Boolean).map(s => G.evalExpr(s));
+  }
+  function divideCalc(s, raw) {
+    let base = s, edge = null;
+    if (s.type === 'polygon') {
+      const r = G.nearestOnShape(s, raw);
+      const n = s.points.length;
+      edge = r.edge;
+      base = { type: 'line', p1: s.points[edge], p2: s.points[(edge + 1) % n] };
+    }
+    const tb = G.lengthTable(base);
+    const L = tb.total;
+    const a = G.shapePoint(base, 0), b = G.shapePoint(base, 1);
+    const reversed = G.dist(raw, b) < G.dist(raw, a);
+    const dv = st.divide;
+    let fr = [];
+    if (dv.mode === 'equal') {
+      const n = Math.max(2, Math.min(64, Math.round(dv.n) || 2));
+      for (let k = 1; k < n; k++) fr.push(k / n);
+    } else if (dv.mode === 'ratio') {
+      fr = parseList(dv.ratio);
+    } else {
+      fr = parseList(dv.dist).map(d => d / L);
+    }
+    fr = fr.filter(v => v > 1e-9 && v < 1 - 1e-9).map(v => reversed ? 1 - v : v);
+    const ts = fr.map(v => G.tAtFraction(base, v, tb));
+    return { base, edge, ts, points: ts.map(t => G.shapePoint(base, t)), from: reversed ? b : a, length: L };
+  }
+
+  function divideTargetAt(raw) {
+    const tol = 10 / st.view.zoom;
+    let best = null, bd = tol;
+    for (const s of page().shapes) {
+      if (!(G.isCurve(s) || s.type === 'polygon')) continue;
+      const r = G.nearestOnShape(s, raw);
+      if (r && r.d < bd) { bd = r.d; best = s; }
+    }
+    return best;
+  }
+
+  function applyDivide(s, calc) {
+    if (!calc.ts.length) { toast('Nessun punto di divisione valido per questa lunghezza'); return; }
+    pushHistory();
+    const act = st.divide.action;
+    const shapes = page().shapes;
+    if (act === 'split') {
+      if (s.type === 'polygon') {
+        const ins = calc.points.map((p, i) => ({ p, t: calc.ts[i] })).sort((a, b) => a.t - b.t).map(o => o.p);
+        s.points.splice(calc.edge + 1, 0, ...ins.map(G.clone));
+      } else {
+        const parts = G.splitShape(s, calc.ts);
+        const idx = shapes.indexOf(s);
+        parts.forEach(p => { p.id = uid(); });
+        shapes.splice(idx, 1, ...parts);
+        st.sel = new Set(parts.map(p => p.id));
+      }
+    } else if (act === 'pinch') {
+      for (let i = 0; i < calc.points.length; i++) {
+        const p = calc.points[i];
+        const n = G.perp(G.shapeTangent(calc.base, calc.ts[i]));
+        const half = 2.5;
+        shapes.push({ id: uid(), type: 'line', p1: G.add(p, G.mul(n, half)), p2: G.sub(p, G.mul(n, half)), style: R.makeStyle('crease') });
+        shapes.push({ id: uid(), type: 'point', x: p.x, y: p.y });
+      }
+    } else {
+      for (const p of calc.points) {
+        if (shapes.some(o => o.type === 'point' && Math.hypot(o.x - p.x, o.y - p.y) < 1e-6)) continue;
+        shapes.push({ id: uid(), type: 'point', x: p.x, y: p.y });
+      }
+    }
+    invalidate();
+    toast(`Divisione: ${calc.points.length} punt${calc.points.length === 1 ? 'o' : 'i'} (lunghezza ${fmt(calc.length, 2)} mm)`);
+    renderAll();
+  }
+
+  // ---------- Gestione strumenti: pointer down / move / up ----------
+  function toolDown(e, raw) {
+    const d = st.drawing;
+    switch (st.tool) {
+      case 'line': {
+        if (!d) { const r = resolvePoint(raw, null); st.drawing = { tool: 'line', p1: r.p, p2: r.p, downS: st.mouse.s }; }
+        else finishLine();
+        break;
+      }
+      case 'arc': {
+        if (!d) { const r = resolvePoint(raw, null); st.drawing = { tool: 'arc', stage: 1, p1: r.p, p2: r.p, bulge: 0, downS: st.mouse.s }; }
+        else if (d.stage === 1) { if (G.dist(d.p1, d.p2) > 1e-6) d.stage = 2; }
+        else finishArc();
+        break;
+      }
+      case 'bezier': {
+        if (!d) { const r = resolvePoint(raw, null); st.drawing = { tool: 'bezier', stage: 1, p1: r.p, p2: r.p, downS: st.mouse.s }; }
+        else if (d.stage === 1) { if (G.dist(d.p1, d.p2) > 1e-6) { d.stage = 2; d.c1 = G.lerp(d.p1, d.p2, 1 / 3); d.c2 = G.lerp(d.p1, d.p2, 2 / 3); } }
+        else if (d.stage === 2) { d.stage = 3; }
+        else finishBezier();
+        break;
+      }
+      case 'rect': {
+        if (!d) { const r = resolvePoint(raw, null); st.drawing = { tool: 'rect', p1: r.p, p2: r.p, downS: st.mouse.s }; }
+        else finishRect();
+        break;
+      }
+      case 'polygon': {
+        if (!d) { const r = resolvePoint(raw, null); st.drawing = { tool: 'polygon', points: [r.p], cur: r.p }; }
+        else {
+          if (d.points.length >= 3 && screenDist(worldToScreen(d.cur), worldToScreen(d.points[0])) < 10) { finishPolygon(true); break; }
+          const last = d.points[d.points.length - 1];
+          if (G.dist(last, d.cur) > 1e-6) d.points.push(G.clone(d.cur));
+        }
+        break;
+      }
+      case 'point': {
+        const r = resolvePoint(raw, null);
+        pushHistory();
+        addShape({ type: 'point', x: r.p.x, y: r.p.y });
+        renderCanvas(); scheduleThumbs();
+        break;
+      }
+      case 'text': {
+        const r = resolvePoint(raw, null);
+        pushHistory();
+        addShape({ type: 'text', x: r.p.x, y: r.p.y, text: 'Testo', size: st.textSize, color: '#000000', bold: false, anchor: 'start' }, true);
+        setTool('select');
+        st.sel = new Set([page().shapes[page().shapes.length - 1].id]);
+        renderAll();
+        const ta = $('#props textarea[data-k="text"]');
+        if (ta) { ta.focus(); ta.select(); }
+        break;
+      }
+      case 'divide': {
+        const s = divideTargetAt(raw);
+        if (!s) return;
+        try { applyDivide(s, divideCalc(s, raw)); } catch (err) { toast('Errore: ' + err.message); }
+        break;
+      }
+    }
+    renderOverlay();
+  }
+
+  function toolMove(raw) {
+    const d = st.drawing;
+    st.snapInfo = null;
+    setMeasure('');
+    if (!d) {
+      if (['line', 'arc', 'bezier', 'rect', 'polygon', 'point', 'text'].includes(st.tool)) {
+        const r = resolvePoint(raw, null);
+        st.snapInfo = r.snap;
+      } else if (st.tool === 'divide') {
+        const s = divideTargetAt(raw);
+        if (s) {
+          try {
+            const calc = divideCalc(s, raw);
+            st.drawing = null;
+            renderOverlayWithDivide(s, calc);
+            setMeasure(`Lunghezza ${fmt(calc.length, 2)} mm`);
+            return;
+          } catch (err) { setMeasure('Errore: ' + err.message); }
+        }
+      }
+      renderOverlay();
+      return;
+    }
+    switch (d.tool) {
+      case 'line': { const r = resolvePoint(raw, d.p1); d.p2 = r.p; st.snapInfo = r.snap; setMeasure(measureText(d.p1, d.p2)); break; }
+      case 'rect': {
+        let r = resolvePoint(raw, null), p = r.p;
+        if (st.mouse.ctrl) {
+          const dx = p.x - d.p1.x, dy = p.y - d.p1.y, m = Math.max(Math.abs(dx), Math.abs(dy));
+          p = { x: d.p1.x + Math.sign(dx || 1) * m, y: d.p1.y + Math.sign(dy || 1) * m };
+          r = { snap: null };
+        }
+        d.p2 = p; st.snapInfo = r.snap;
+        setMeasure(`${fmt(Math.abs(p.x - d.p1.x), 2)} × ${fmt(Math.abs(p.y - d.p1.y), 2)} mm`);
+        break;
+      }
+      case 'arc': {
+        if (d.stage === 1) { const r = resolvePoint(raw, d.p1); d.p2 = r.p; st.snapInfo = r.snap; setMeasure('Corda: ' + measureText(d.p1, d.p2)); }
+        else { d.bulge = arcBulge(d.p1, d.p2, raw); setMeasure(arcMeasure(d.p1, d.p2, d.bulge)); }
+        break;
+      }
+      case 'bezier': {
+        if (d.stage === 1) { const r = resolvePoint(raw, d.p1); d.p2 = r.p; st.snapInfo = r.snap; setMeasure(measureText(d.p1, d.p2)); }
+        else if (d.stage === 2) {
+          const r = resolvePoint(raw, d.p1); d.c1 = r.p; st.snapInfo = r.snap;
+          d.c2 = mirrorControl(d.p1, d.p2, d.c1);
+          setMeasure('Tangente iniziale ' + fmt(G.dispAngle(d.p1, d.c1), 2) + '°');
+        } else {
+          const r = resolvePoint(raw, d.p2); d.c2 = r.p; st.snapInfo = r.snap;
+          setMeasure('Tangente finale ' + fmt(G.dispAngle(d.p2, d.c2), 2) + '°');
+        }
+        break;
+      }
+      case 'polygon': {
+        const last = d.points[d.points.length - 1];
+        const r = resolvePoint(raw, last); d.cur = r.p; st.snapInfo = r.snap;
+        setMeasure(measureText(last, d.cur));
+        break;
+      }
+    }
+    renderOverlay();
+  }
+
+  function renderOverlayWithDivide(s, calc) {
+    st.drawing = { tool: 'divide', target: s.id, calc, transient: true };
+    renderOverlay();
+    st.drawing = null;
+  }
+
+  function toolUp() {
+    const d = st.drawing;
+    if (!d || !d.downS) return;
+    const dragged = screenDist(d.downS, st.mouse.s) > 5;
+    d.downS = null;
+    if (!dragged) return;
+    if (d.tool === 'line') finishLine();
+    else if (d.tool === 'rect') finishRect();
+    else if (d.tool === 'arc' && d.stage === 1) d.stage = 2;
+    else if (d.tool === 'bezier' && d.stage === 1) { d.stage = 2; d.c1 = G.lerp(d.p1, d.p2, 1 / 3); d.c2 = G.lerp(d.p1, d.p2, 2 / 3); }
+  }
+
+  function arcBulge(p1, p2, raw) {
+    let b = G.bulgeFromPoint(p1, p2, raw);
+    if (st.mouse.ctrl) {
+      const g = G.arcGeom(p1, p2, b);
+      const tang = g ? G.dispAngleOfVec(G.arcTangent(g, 0)) : G.dispAngle(p1, p2);
+      b = G.bulgeFromTangent(p1, p2, G.snapAngle(tang, angleCands()));
+    }
+    return b;
+  }
+  function arcMeasure(p1, p2, b) {
+    const g = G.arcGeom(p1, p2, b);
+    if (!g) return 'Retta';
+    return `R ${fmt(g.r, 2)} mm · ampiezza ${fmt(Math.abs(G.deg(g.span)), 2)}° · tangente ${fmt(G.dispAngleOfVec(G.arcTangent(g, 0)), 2)}°`;
+  }
+  function mirrorControl(p1, p2, c1) {
+    const mid = G.lerp(p1, p2, 0.5), u = G.norm(G.sub(p2, p1));
+    const k = G.dot(G.sub(c1, mid), u);
+    return G.sub(c1, G.mul(u, 2 * k));
+  }
+
+  function finishLine() {
+    const d = st.drawing; st.drawing = null;
+    if (d && G.dist(d.p1, d.p2) > 1e-6) {
+      pushHistory();
+      addShape({ type: 'line', p1: G.clone(d.p1), p2: G.clone(d.p2), style: newShapeStyle() });
+      scheduleThumbs();
+    }
+    renderCanvas();
+  }
+  function finishArc() {
+    const d = st.drawing; st.drawing = null;
+    if (d && G.dist(d.p1, d.p2) > 1e-6) {
+      pushHistory();
+      if (Math.abs(d.bulge) < 1e-6) addShape({ type: 'line', p1: G.clone(d.p1), p2: G.clone(d.p2), style: newShapeStyle() });
+      else addShape({ type: 'arc', p1: G.clone(d.p1), p2: G.clone(d.p2), bulge: d.bulge, style: newShapeStyle() });
+      scheduleThumbs();
+    }
+    renderCanvas();
+  }
+  function finishBezier() {
+    const d = st.drawing; st.drawing = null;
+    if (d && d.stage >= 2) {
+      pushHistory();
+      addShape({ type: 'bezier', p1: G.clone(d.p1), c1: G.clone(d.c1), c2: G.clone(d.c2), p2: G.clone(d.p2), style: newShapeStyle() });
+      scheduleThumbs();
+    }
+    renderCanvas();
+  }
+  function finishRect() {
+    const d = st.drawing; st.drawing = null;
+    if (d && Math.abs(d.p1.x - d.p2.x) > 1e-6 && Math.abs(d.p1.y - d.p2.y) > 1e-6) {
+      pushHistory();
+      addShape(rectShape(d.p1, d.p2));
+      scheduleThumbs();
+    }
+    renderCanvas();
+  }
+  function finishPolygon(forceClose) {
+    const d = st.drawing; st.drawing = null;
+    if (!d) return;
+    const pts = d.points.slice();
+    const closed = forceClose || st.closePoly;
+    if (pts.length >= (closed ? 3 : 2)) {
+      pushHistory();
+      addShape({
+        type: 'polygon', points: pts.map(G.clone), closed,
+        fill: closed ? polygonFill() : 'none',
+        style: R.makeStyle(closed ? 'edge' : st.newStyle)
+      });
+      scheduleThumbs();
+    }
+    renderCanvas();
+  }
+
+  // ---------- Selezione e modifica ----------
+  function selectDown(e, raw) {
+    const hEl = e.target.closest && e.target.closest('[data-handle]');
+    const sel = selectedShapes();
+    if (hEl && sel.length === 1) {
+      st.drag = { kind: 'handle', key: hEl.dataset.handle, id: sel[0].id, orig: clone(sel[0]), pushed: false };
+      return;
+    }
+    const hit = e.target.closest && e.target.closest('[data-id]');
+    if (hit) {
+      const id = hit.dataset.id;
+      if (e.shiftKey) {
+        if (st.sel.has(id)) st.sel.delete(id); else st.sel.add(id);
+      } else if (!st.sel.has(id)) {
+        st.sel = new Set([id]);
+      }
+      if (!st.sel.size) { renderCanvas(); renderProps(); return; }
+      const s = findShape(id);
+      const kps = G.shapeKeyPoints(s);
+      let ref = kps[0], bd = Infinity;
+      for (const k of kps) { const dd = G.dist(k, raw); if (dd < bd) { bd = dd; ref = k; } }
+      if (s.type === 'symbol' || s.type === 'text' || s.type === 'point') ref = { x: s.x, y: s.y };
+      const origs = {};
+      for (const o of selectedShapes()) origs[o.id] = clone(o);
+      st.drag = { kind: 'move', start: raw, ref: G.clone(ref), origs, pushed: false };
+      renderCanvas(); renderProps();
+      return;
+    }
+    if (!e.shiftKey) st.sel.clear();
+    st.drag = { kind: 'box', start: raw, cur: raw, additive: e.shiftKey };
+    renderOverlay(); renderProps();
+  }
+
+  function selectMove(raw) {
+    const dr = st.drag;
+    st.snapInfo = null;
+    if (!dr) { renderOverlay(); return; }
+    if (dr.kind === 'box') { dr.cur = raw; renderOverlay(); return; }
+    if (dr.kind === 'move') {
+      const target = G.add(dr.ref, G.sub(raw, dr.start));
+      if (!dr.pushed && screenDist(worldToScreen(dr.start), worldToScreen(raw)) < 3) return;
+      const r = resolvePoint(target, dr.ref, new Set(Object.keys(dr.origs)));
+      const delta = G.sub(r.p, dr.ref);
+      st.snapInfo = r.snap;
+      if (!dr.pushed) { pushHistory(); dr.pushed = true; }
+      const shapes = page().shapes;
+      for (let i = 0; i < shapes.length; i++) {
+        const o = dr.origs[shapes[i].id];
+        if (!o) continue;
+        const c = clone(o);
+        G.mapShapePoints(c, p => G.add(p, delta));
+        shapes[i] = c;
+      }
+      setMeasure(`Δ ${fmt(delta.x, 2)}, ${fmt(-delta.y, 2)} mm · ${fmt(G.len(delta), 2)} mm`);
+      invalidate();
+      renderCanvas();
+      return;
+    }
+    if (dr.kind === 'handle') {
+      if (!dr.pushed) { pushHistory(); dr.pushed = true; }
+      dragHandle(dr, raw);
+      invalidate();
+      renderCanvas();
+    }
+  }
+
+  function dragHandle(dr, raw) {
+    const s = findShape(dr.id), o = dr.orig, key = dr.key;
+    if (!s) return;
+    const excl = new Set([s.id]);
+    if (s.type === 'line') {
+      const other = key === 'p1' ? s.p2 : s.p1;
+      const r = resolvePoint(raw, other, excl); s[key] = r.p; st.snapInfo = r.snap;
+      setMeasure(measureText(s.p1, s.p2));
+    } else if (s.type === 'arc') {
+      if (key === 'mid') { s.bulge = arcBulge(s.p1, s.p2, raw); }
+      else { const other = key === 'p1' ? s.p2 : s.p1; const r = resolvePoint(raw, other, excl); s[key] = r.p; st.snapInfo = r.snap; }
+      setMeasure(arcMeasure(s.p1, s.p2, s.bulge));
+    } else if (s.type === 'bezier') {
+      if (key === 'p1' || key === 'p2') {
+        const other = key === 'p1' ? s.p2 : s.p1;
+        const r = resolvePoint(raw, other, excl);
+        const delta = G.sub(r.p, o[key]);
+        s[key] = r.p; st.snapInfo = r.snap;
+        const ck = key === 'p1' ? 'c1' : 'c2';
+        s[ck] = G.add(o[ck], delta);
+      } else {
+        const anchor = key === 'c1' ? s.p1 : s.p2;
+        const r = resolvePoint(raw, anchor, excl); s[key] = r.p; st.snapInfo = r.snap;
+        setMeasure('Tangente ' + fmt(G.dispAngle(anchor, s[key]), 2) + '°');
+      }
+    } else if (s.type === 'polygon') {
+      const i = parseInt(key.slice(1), 10), n = s.points.length;
+      const prevIdx = i > 0 ? i - 1 : (s.closed ? n - 1 : 1);
+      const r = resolvePoint(raw, s.points[prevIdx], excl);
+      s.points[i] = r.p; st.snapInfo = r.snap;
+      setMeasure(measureText(s.points[prevIdx], s.points[i]));
+    } else if (s.type === 'symbol') {
+      const c = { x: s.x, y: s.y };
+      if (key === 'rot') {
+        let a = G.mod360(G.dispAngle(c, raw) - 90);
+        if (st.mouse.ctrl) a = G.snapAngle(a, angleCands());
+        s.rotation = fmt(a, 3);
+        setMeasure('Rotazione ' + fmt(s.rotation, 2) + '°');
+      } else if (key === 'scale') {
+        const hp = symbolHandles(o, 1 / st.view.zoom);
+        const d0 = G.dist(c, hp.scale);
+        let sc = (o.scale || 1) * G.dist(c, raw) / (d0 || 1);
+        if (st.mouse.ctrl) sc = Math.round(sc * 4) / 4;
+        s.scale = Math.max(0.05, fmt(sc, 3));
+        setMeasure('Scala ' + fmt(s.scale, 2));
+      }
+    }
+  }
+
+  function selectUp() {
+    const dr = st.drag;
+    st.drag = null;
+    if (!dr) return;
+    if (dr.kind === 'box') {
+      const a = dr.start, b = dr.cur;
+      if (screenDist(worldToScreen(a), worldToScreen(b)) > 3) {
+        const x0 = Math.min(a.x, b.x), x1 = Math.max(a.x, b.x), y0 = Math.min(a.y, b.y), y1 = Math.max(a.y, b.y);
+        for (const s of page().shapes) {
+          const bb = R.shapeBBox(s);
+          if (bb.x >= x0 && bb.x + bb.w <= x1 && bb.y >= y0 && bb.y + bb.h <= y1) st.sel.add(s.id);
+        }
+      }
+    }
+    if (dr.pushed) scheduleThumbs();
+    st.snapInfo = null;
+    setMeasure('');
+    renderCanvas();
+    renderProps();
+  }
+
+  // ---------- Operazioni sulla selezione ----------
+  function deleteSelection() {
+    if (!st.sel.size) return;
+    pushHistory();
+    page().shapes = page().shapes.filter(s => !st.sel.has(s.id));
+    st.sel.clear(); invalidate(); renderAll();
+  }
+  function duplicateSelection(offset) {
+    const sel = selectedShapes();
+    if (!sel.length) return;
+    pushHistory();
+    const off = offset == null ? 5 : offset;
+    const ids = [];
+    for (const s of sel) {
+      const c = clone(s); c.id = uid();
+      G.mapShapePoints(c, p => ({ x: p.x + off, y: p.y + off }));
+      page().shapes.push(c); ids.push(c.id);
+    }
+    st.sel = new Set(ids); invalidate(); renderAll();
+  }
+  function copySelection() { const sel = selectedShapes(); if (sel.length) { st.clipboard = clone(sel); toast(`Copiat${sel.length === 1 ? 'o 1 oggetto' : 'i ' + sel.length + ' oggetti'}`); } }
+  function cutSelection() { copySelection(); deleteSelection(); }
+  function paste() {
+    if (!st.clipboard || !st.clipboard.length) return;
+    pushHistory();
+    const ids = [];
+    // se si incolla sulla stessa pagina con gli originali presenti, sposta di 5 mm
+    const sameSpot = st.clipboard.some(c => page().shapes.some(s => s.id === c.id));
+    for (const s of st.clipboard) {
+      const c = clone(s); c.id = uid();
+      if (sameSpot) G.mapShapePoints(c, p => ({ x: p.x + 5, y: p.y + 5 }));
+      page().shapes.push(c); ids.push(c.id);
+    }
+    st.sel = new Set(ids); invalidate(); setTool('select'); st.sel = new Set(ids); renderAll();
+  }
+  function reorder(dir) {
+    const shapes = page().shapes;
+    if (!st.sel.size) return;
+    pushHistory();
+    if (dir === 'front' || dir === 'back') {
+      const selS = shapes.filter(s => st.sel.has(s.id)), rest = shapes.filter(s => !st.sel.has(s.id));
+      page().shapes = dir === 'front' ? rest.concat(selS) : selS.concat(rest);
+    } else if (dir === 'up') {
+      for (let i = shapes.length - 2; i >= 0; i--) if (st.sel.has(shapes[i].id) && !st.sel.has(shapes[i + 1].id)) { [shapes[i], shapes[i + 1]] = [shapes[i + 1], shapes[i]]; }
+    } else {
+      for (let i = 1; i < shapes.length; i++) if (st.sel.has(shapes[i].id) && !st.sel.has(shapes[i - 1].id)) { [shapes[i], shapes[i - 1]] = [shapes[i - 1], shapes[i]]; }
+    }
+    renderCanvas(); scheduleThumbs();
+  }
+  function transformSelection(kind, angle) {
+    const sel = selectedShapes();
+    if (!sel.length) return;
+    pushHistory();
+    const b = unionBBox(sel);
+    const c = { x: b.x + b.w / 2, y: b.y + b.h / 2 };
+    for (const s of sel) {
+      if (kind === 'mirrorH') {
+        G.mapShapePoints(s, p => ({ x: 2 * c.x - p.x, y: p.y }));
+        if (s.type === 'arc') s.bulge = -s.bulge;
+        if (s.type === 'symbol') { s.flipX = !s.flipX; s.rotation = G.mod360(-(s.rotation || 0)); }
+      } else if (kind === 'mirrorV') {
+        G.mapShapePoints(s, p => ({ x: p.x, y: 2 * c.y - p.y }));
+        if (s.type === 'arc') s.bulge = -s.bulge;
+        if (s.type === 'symbol') { s.flipX = !s.flipX; s.rotation = G.mod360(180 - (s.rotation || 0)); }
+      } else if (kind === 'rotate') {
+        G.mapShapePoints(s, p => G.rotate(p, c, angle));
+        if (s.type === 'symbol') s.rotation = fmt(G.mod360((s.rotation || 0) + angle), 4);
+      }
+    }
+    invalidate(); renderAll();
+  }
+  function nudge(dx, dy) {
+    if (!st.sel.size) return;
+    pushHistory();
+    for (const s of selectedShapes()) G.mapShapePoints(s, p => ({ x: p.x + dx, y: p.y + dy }));
+    invalidate(); renderCanvas(); renderProps(); scheduleThumbs();
+  }
+
+  // ------------------------------------------------------------------
+  // Eventi del mouse / tastiera
+  // ------------------------------------------------------------------
+  function updateMods(e) { st.mouse.ctrl = !!(e.ctrlKey || e.metaKey); st.mouse.shift = !!e.shiftKey; st.mouse.alt = !!e.altKey; }
+
+  svg.addEventListener('pointerdown', (e) => {
+    updateMods(e);
+    const s = evtScreen(e);
+    st.mouse.s = s; st.mouse.w = screenToWorld(s.x, s.y);
+    if (e.button === 1 || (e.button === 0 && st.space)) {
+      st.pan = { sx: s.x, sy: s.y, vx: st.view.x, vy: st.view.y };
+      svg.classList.add('panning'); svg.setPointerCapture(e.pointerId); e.preventDefault();
+      return;
+    }
+    if (e.button === 2) {
+      if (st.drawing) {
+        if (st.drawing.tool === 'polygon' && st.drawing.points.length >= 2) finishPolygon(false);
+        else if (st.drawing.tool === 'bezier' && st.drawing.stage >= 2) finishBezier();
+        else { st.drawing = null; renderOverlay(); }
+      }
+      return;
+    }
+    if (e.button !== 0) return;
+    if (document.activeElement && document.activeElement !== document.body) document.activeElement.blur();
+    svg.setPointerCapture(e.pointerId);
+    if (st.tool === 'select') selectDown(e, st.mouse.w);
+    else toolDown(e, st.mouse.w);
+  });
+
+  svg.addEventListener('pointermove', (e) => {
+    updateMods(e);
+    const s = evtScreen(e);
+    st.mouse.s = s; st.mouse.w = screenToWorld(s.x, s.y);
+    $('#status-pos').textContent = `x: ${fmt(st.mouse.w.x, 2)}  y: ${fmt(st.mouse.w.y, 2)} mm`;
+    if (st.pan) {
+      st.view.x = st.pan.vx + s.x - st.pan.sx; st.view.y = st.pan.vy + s.y - st.pan.sy;
+      applyView(); return;
+    }
+    refreshMove();
+  });
+
+  function refreshMove() {
+    if (st.tool === 'select') selectMove(st.mouse.w);
+    else toolMove(st.mouse.w);
+  }
+
+  svg.addEventListener('pointerup', (e) => {
+    updateMods(e);
+    if (st.pan) { st.pan = null; svg.classList.remove('panning'); return; }
+    if (e.button !== 0) return;
+    if (st.tool === 'select') selectUp();
+    else { toolUp(); renderOverlay(); }
+  });
+  svg.addEventListener('pointerleave', () => { if (!st.drag && !st.drawing) { st.snapInfo = null; renderOverlay(); } });
+
+  svg.addEventListener('dblclick', (e) => {
+    if (st.tool === 'polygon' && st.drawing) {
+      const d = st.drawing;
+      // il doppio clic ha aggiunto un punto ripetuto: rimuovilo
+      while (d.points.length > 1 && G.dist(d.points[d.points.length - 1], d.points[d.points.length - 2]) < 1e-6) d.points.pop();
+      finishPolygon(false);
+      return;
+    }
+    if (st.tool === 'select') {
+      const under = document.elementFromPoint(e.clientX, e.clientY);
+      const hit = under && under.closest && under.closest('[data-id]');
+      if (!hit) return;
+      const s = findShape(hit.dataset.id);
+      const el = s && (s.type === 'text' ? $('#props textarea[data-k="text"]') : $('#props input[data-k="params.text"]'));
+      if (el) { el.focus(); el.select(); }
+    }
+  });
+
+  svg.addEventListener('contextmenu', (e) => e.preventDefault());
+
+  svg.addEventListener('wheel', (e) => {
+    e.preventDefault();
+    const s = evtScreen(e);
+    if (e.shiftKey && !e.ctrlKey) { st.view.x -= e.deltaY; applyView(); return; }
+    const factor = Math.exp(-e.deltaY * (e.deltaMode === 1 ? 0.05 : 0.0015));
+    zoomAt(factor, s.x, s.y);
+  }, { passive: false });
+
+  function isTyping() {
+    const a = document.activeElement;
+    return a && (a.tagName === 'INPUT' || a.tagName === 'TEXTAREA' || a.tagName === 'SELECT') && a.type !== 'checkbox' && a.type !== 'radio';
+  }
+
+  window.addEventListener('keydown', (e) => {
+    const k = e.key;
+    if (k === 'Control' || k === 'Meta' || k === 'Alt' || k === 'Shift') {
+      if (k === 'Alt') e.preventDefault();
+      updateMods(e);
+      if (!isTyping()) refreshMove();
+      return;
+    }
+    const mod = e.ctrlKey || e.metaKey;
+    if (mod) {
+      const key = k.toLowerCase();
+      const map = {
+        z: () => (e.shiftKey ? redo() : undo()), y: redo, s: () => (e.shiftKey ? saveProject(true) : saveProject(false)),
+        o: openProject, n: newProject, e: () => (e.shiftKey ? exportMultiDialog() : exportPage())
+      };
+      if (map[key]) { e.preventDefault(); map[key](); return; }
+      if (isTyping()) return;
+      const map2 = { c: copySelection, x: cutSelection, v: paste, d: () => duplicateSelection(), a: selectAll };
+      if (map2[key]) { e.preventDefault(); map2[key](); }
+      return;
+    }
+    if (k === 'F1') { e.preventDefault(); showHelp(); return; }
+    if (isTyping()) { if (k === 'Escape') document.activeElement.blur(); return; }
+    if (k === ' ') { st.space = true; e.preventDefault(); return; }
+    if (k === 'Escape') {
+      if (!$('#modal').classList.contains('hidden')) { closeModal(false); return; }
+      if (st.drawing) { st.drawing = null; renderOverlay(); }
+      else if (st.tool !== 'select') setTool('select');
+      else { st.sel.clear(); renderCanvas(); renderProps(); }
+      return;
+    }
+    if (k === 'Enter') {
+      if (st.drawing && st.drawing.tool === 'polygon') finishPolygon(false);
+      else if (st.drawing && st.drawing.tool === 'bezier' && st.drawing.stage >= 2) finishBezier();
+      else if (st.drawing && st.drawing.tool === 'arc' && st.drawing.stage === 2) finishArc();
+      return;
+    }
+    if (k === 'Delete' || k === 'Backspace') {
+      if (st.drawing && st.drawing.tool === 'polygon') {
+        if (st.drawing.points.length > 1) st.drawing.points.pop(); else st.drawing = null;
+        renderOverlay(); return;
+      }
+      deleteSelection(); e.preventDefault(); return;
+    }
+    if (k.startsWith('Arrow')) {
+      const step = e.shiftKey ? 5 : e.altKey ? 0.1 : 1;
+      const v = { ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, -step], ArrowDown: [0, step] }[k];
+      if (v && st.sel.size) { e.preventDefault(); nudge(v[0], v[1]); }
+      return;
+    }
+    if (k === '+' || k === '=') { const r = svg.getBoundingClientRect(); zoomAt(1.25, r.width / 2, r.height / 2); return; }
+    if (k === '-') { const r = svg.getBoundingClientRect(); zoomAt(0.8, r.width / 2, r.height / 2); return; }
+    if (k === '0') { zoomFit(); return; }
+    const t = TOOLS.find(t => t.key.toLowerCase() === k.toLowerCase());
+    if (t) setTool(t.id);
+  });
+  window.addEventListener('keyup', (e) => {
+    if (e.key === ' ') st.space = false;
+    if (['Control', 'Meta', 'Alt', 'Shift'].includes(e.key)) {
+      if (e.key === 'Alt') e.preventDefault();
+      updateMods(e);
+      if (!isTyping()) refreshMove();
+    }
+  });
+  window.addEventListener('blur', () => { st.mouse.ctrl = st.mouse.alt = st.mouse.shift = false; st.space = false; });
+
+  function selectAll() {
+    if (st.tool !== 'select') setTool('select');
+    st.sel = new Set(page().shapes.map(s => s.id));
+    renderCanvas(); renderProps();
+  }
+
+  // ------------------------------------------------------------------
+  // Pannello strumenti e opzioni
+  // ------------------------------------------------------------------
+  function buildTools() {
+    $('#tools').innerHTML = TOOLS.map(t =>
+      `<button data-tool="${t.id}" title="${t.label} (${t.key})"><svg viewBox="0 0 24 24">${t.icon}</svg>${t.label}<span class="key">${t.key}</span></button>`).join('');
+    $('#tools').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) setTool(b.dataset.tool); });
+  }
+
+  const STYLE_CHIPS = ['valley', 'mountain', 'edge', 'crease', 'xray', 'arrowValley', 'arrowMountain', 'arrowUnfold', 'guide'];
+  const RATIO_PRESETS = [['1/2', '1/2'], ['1/3', '1/3'], ['2/3', '2/3'], ['1/4', '1/4'], ['1/5', '1/5'], ['1/7', '1/7'], ['√2−1', 'sqrt(2)-1'], ['1/φ', '1/phi'], ['2−√2', '2-sqrt(2)'], ['tan 22.5°', 'tan(22.5)']];
+
+  function renderToolOptions() {
+    const box = $('#tool-options');
+    const t = st.tool;
+    let h = '';
+    if (['line', 'arc', 'bezier', 'polygon'].includes(t)) {
+      h += `<h3>Stile nuove linee</h3><div class="chips">` +
+        STYLE_CHIPS.map(k => `<button data-style="${k}" class="${st.newStyle === k ? 'on' : ''}">${R.PRESETS[k].label}</button>`).join('') + '</div>';
+      if (t === 'polygon') h += `<p class="hint">I poligoni chiusi usano lo stile "Bordo carta".</p>`;
+    }
+    if (t === 'rect' || t === 'polygon') {
+      h += `<h3 style="margin-top:10px">Riempimento carta</h3><div class="seg" id="fill-seg">
+        <button data-fill="none" class="${st.fillMode === 'none' ? 'on' : ''}">Nessuno</button>
+        <button data-fill="white" class="${st.fillMode === 'white' ? 'on' : ''}">Bianco</button>
+        <button data-fill="color" class="${st.fillMode === 'color' ? 'on' : ''}">Colore</button></div>
+        <label class="row">Colore lato colorato <input type="color" id="opt-fill-color" value="${st.fillColor}"></label>`;
+      if (t === 'polygon') h += `<label class="check"><input type="checkbox" id="opt-close" ${st.closePoly ? 'checked' : ''}> Chiudi forma con Invio / doppio clic</label>`;
+    }
+    if (t === 'text') h += `<h3>Testo</h3><label class="row">Dimensione (mm) <input type="number" id="opt-text-size" min="1" step="0.5" value="${st.textSize}"></label>`;
+    if (t === 'divide') {
+      const dv = st.divide;
+      h += `<h3>Dividi</h3><div class="seg" id="div-mode">
+        <button data-mode="equal" class="${dv.mode === 'equal' ? 'on' : ''}">Parti uguali</button>
+        <button data-mode="ratio" class="${dv.mode === 'ratio' ? 'on' : ''}">Rapporto</button>
+        <button data-mode="dist" class="${dv.mode === 'dist' ? 'on' : ''}">Distanza</button></div>`;
+      if (dv.mode === 'equal') h += `<label class="row">Numero di parti <input type="number" id="div-n" min="2" max="64" step="1" value="${dv.n}"></label>
+        <div class="chips">${[2, 3, 4, 5, 6, 7, 8, 16].map(n => `<button data-n="${n}" class="${dv.n === n ? 'on' : ''}">${n}</button>`).join('')}</div>`;
+      if (dv.mode === 'ratio') h += `<label class="row col">Frazione dall'estremo vicino <input type="text" id="div-ratio" value="${esc(dv.ratio)}" placeholder="es. 1/3; 2/3"></label>
+        <div class="chips">${RATIO_PRESETS.map(([l, v]) => `<button data-ratio="${esc(v)}">${l}</button>`).join('')}</div>
+        <p class="hint">Espressioni ammesse: 1/3, 0.25, sqrt(2)-1, 1/phi, tan(22.5). Più valori separati da ";".</p>`;
+      if (dv.mode === 'dist') h += `<label class="row col">Distanza (mm) dall'estremo vicino <input type="text" id="div-dist" value="${esc(dv.dist)}" placeholder="es. 10; 25"></label>`;
+      h += `<div class="sub">Azione</div><div class="seg" id="div-action">
+        <button data-action="points" class="${dv.action === 'points' ? 'on' : ''}">Punti</button>
+        <button data-action="split" class="${dv.action === 'split' ? 'on' : ''}">Spezza</button>
+        <button data-action="pinch" class="${dv.action === 'pinch' ? 'on' : ''}">Segni</button></div>
+        <p class="hint"><b>Punti</b>: aggiunge punti di riferimento agganciabili. <b>Spezza</b>: divide la linea in segmenti separati. <b>Segni</b>: brevi pieghe segnate (pinch) nei punti.</p>`;
+    }
+    if (t === 'select') h += `<p class="hint">${TOOL_HINTS.select}</p>`;
+    box.innerHTML = h;
+    box.style.display = h ? '' : 'none';
+  }
+
+  $('#tool-options').addEventListener('click', (e) => {
+    const b = e.target.closest('button');
+    if (!b) return;
+    if (b.dataset.style) { st.newStyle = b.dataset.style; renderToolOptions(); }
+    else if (b.dataset.fill) { st.fillMode = b.dataset.fill; renderToolOptions(); }
+    else if (b.dataset.mode) { st.divide.mode = b.dataset.mode; renderToolOptions(); }
+    else if (b.dataset.n) { st.divide.n = Number(b.dataset.n); renderToolOptions(); }
+    else if (b.dataset.ratio) { st.divide.ratio = b.dataset.ratio; renderToolOptions(); }
+    else if (b.dataset.action) { st.divide.action = b.dataset.action; renderToolOptions(); }
+  });
+  $('#tool-options').addEventListener('input', (e) => {
+    const el = e.target;
+    if (el.id === 'opt-fill-color') { st.fillColor = el.value; st.fillMode = 'color'; $$('#fill-seg button').forEach(b => b.classList.toggle('on', b.dataset.fill === 'color')); }
+    if (el.id === 'opt-close') st.closePoly = el.checked;
+    if (el.id === 'opt-text-size') st.textSize = parseFloat(el.value) || 5;
+    if (el.id === 'div-n') st.divide.n = parseInt(el.value, 10) || 2;
+    if (el.id === 'div-ratio') st.divide.ratio = el.value;
+    if (el.id === 'div-dist') st.divide.dist = el.value;
+  });
+
+  function bindSettings() {
+    const step = $('#angle-step'), custom = $('#angle-custom');
+    step.value = settings.angleStep; custom.value = settings.angleCustom;
+    const renderChips = () => {
+      $('#angle-presets').innerHTML = ANGLE_PRESETS.map(a => `<button data-a="${a}" class="${Number(settings.angleStep) === a ? 'on' : ''}">${a}°</button>`).join('');
+    };
+    renderChips();
+    step.addEventListener('input', () => { const v = parseFloat(step.value); if (isFinite(v) && v >= 0) { settings.angleStep = v; angleCache = null; saveSettings(); renderChips(); } });
+    custom.addEventListener('input', () => { settings.angleCustom = custom.value; angleCache = null; saveSettings(); });
+    $('#angle-presets').addEventListener('click', (e) => {
+      const b = e.target.closest('button'); if (!b) return;
+      settings.angleStep = Number(b.dataset.a); step.value = settings.angleStep; angleCache = null; saveSettings(); renderChips();
+    });
+    const checks = { 'snap-points': 'snapPoints', 'snap-int': 'snapInt', 'snap-mid': 'snapMid', 'snap-on': 'snapOn', 'snap-grid': 'snapGrid', 'show-grid': 'showGrid' };
+    for (const [id, key] of Object.entries(checks)) {
+      const el = $('#' + id); el.checked = !!settings[key];
+      el.addEventListener('change', () => { settings[key] = el.checked; saveSettings(); renderCanvas(); });
+    }
+    const gs = $('#grid-size'); gs.value = settings.gridSize;
+    gs.addEventListener('input', () => { const v = parseFloat(gs.value); if (v > 0) { settings.gridSize = v; saveSettings(); renderCanvas(); } });
+  }
+
+  // ------------------------------------------------------------------
+  // Pannello proprietà
+  // ------------------------------------------------------------------
+  const opt = (v, label, cur) => `<option value="${esc(v)}"${String(v) === String(cur) ? ' selected' : ''}>${esc(label)}</option>`;
+  const numIn = (k, v, step, extra) => `<input type="number" data-k="${k}" value="${v === '' ? '' : fmt(v, 3)}" step="${step || 0.1}" ${extra || ''}>`;
+  const row = (label, inner) => `<label class="row">${label}${inner}</label>`;
+
+  function styleControls(shapes) {
+    const s0 = shapes[0].style || {};
+    const same = (k) => shapes.every(s => s.style && s.style[k] === s0[k]) ? s0[k] : '';
+    let h = '<div class="sub">Stile linea</div>';
+    h += row('Tipo', `<select data-k="_preset" data-rerender="1">${opt('', 'Personalizzato', same('preset'))}${Object.entries(R.PRESETS).map(([k, p]) => opt(k, p.label, same('preset'))).join('')}</select>`);
+    h += row('Tratto', `<select data-k="style.dash">${opt('', '—', same('dash'))}${Object.entries(R.DASHES).map(([k, d]) => opt(k, d.label, same('dash'))).join('')}</select>`);
+    h += row('Spessore (mm)', numIn('style.width', same('width'), 0.05, 'min="0.01"'));
+    h += row('Colore', `<input type="color" data-k="style.color" value="${same('color') || '#000000'}">`);
+    const openShapes = shapes.filter(s => s.type !== 'polygon' || !s.closed);
+    if (openShapes.length === shapes.length) {
+      h += row('Freccia inizio', `<select data-k="style.arrowStart">${opt('', '—', same('arrowStart'))}${Object.entries(R.ARROWS).map(([k, l]) => opt(k, l, same('arrowStart'))).join('')}</select>`);
+      h += row('Freccia fine', `<select data-k="style.arrowEnd">${opt('', '—', same('arrowEnd'))}${Object.entries(R.ARROWS).map(([k, l]) => opt(k, l, same('arrowEnd'))).join('')}</select>`);
+      h += row('Dim. punta (mm)', numIn('style.arrowSize', same('arrowSize'), 0.25, 'min="0.5"'));
+    }
+    return h;
+  }
+  const xy = (label, k, p) => `<div class="sub">${label}</div><div class="xy"><span>x</span>${numIn(k + '.x', p.x, 0.5)}<span>y</span>${numIn(k + '.y', p.y, 0.5)}</div>`;
+
+  function renderProps() {
+    const box = $('#props');
+    const sel = selectedShapes();
+    if (!sel.length) {
+      $('#props-title').textContent = 'Pagina e documento';
+      box.innerHTML = docProps();
+      return;
+    }
+    const TYPE_NAMES = { line: 'Linea', arc: 'Arco', bezier: 'Curva di Bézier', polygon: 'Poligono', text: 'Testo', symbol: 'Simbolo', point: 'Punto' };
+    $('#props-title').textContent = sel.length === 1 ? (sel[0].type === 'symbol' ? 'Simbolo: ' + ((SYM.get(sel[0].symbol) || {}).name || '') : TYPE_NAMES[sel[0].type]) : `${sel.length} oggetti selezionati`;
+    let h = `<div class="btn-row">
+      <button data-cmd="duplicate" title="Ctrl+D">Duplica</button>
+      <button data-cmd="delete" class="danger" title="Canc">Elimina</button></div>
+      <div class="btn-row">
+      <button data-cmd="toFront" title="Porta in primo piano">⤒ Primo piano</button>
+      <button data-cmd="toBack" title="Porta sullo sfondo">⤓ Sfondo</button></div>
+      <div class="btn-row">
+      <button data-cmd="mirrorH" title="Specchia orizzontalmente">⇋ Specchia</button>
+      <button data-cmd="mirrorV" title="Specchia verticalmente">⇅ Specchia</button>
+      <button data-cmd="rotL" title="Ruota in senso antiorario del passo angolare">⟲ ${settings.angleStep}°</button>
+      <button data-cmd="rotR" title="Ruota in senso orario del passo angolare">⟳ ${settings.angleStep}°</button></div>`;
+    const withStyle = sel.filter(s => s.style);
+    if (withStyle.length === sel.length) h += styleControls(sel);
+    if (sel.length === 1) {
+      const s = sel[0];
+      if (s.type === 'line') {
+        h += xy('Inizio', 'p1', s.p1) + xy('Fine', 'p2', s.p2);
+        h += row('Lunghezza (mm)', numIn('_length', G.dist(s.p1, s.p2), 0.5, 'min="0"'));
+        h += row('Angolo (°)', numIn('_angle', G.dispAngle(s.p1, s.p2), 0.5));
+      } else if (s.type === 'arc') {
+        h += xy('Inizio', 'p1', s.p1) + xy('Fine', 'p2', s.p2);
+        const g = G.arcGeom(s.p1, s.p2, s.bulge);
+        h += row('Ampiezza (°)', numIn('_span', g ? G.deg(g.span) : 0, 1));
+        h += row('Raggio (mm)', `<input type="number" value="${g ? fmt(g.r, 3) : ''}" disabled>`);
+        h += `<div class="btn-row"><button data-cmd="flipArc">Inverti curvatura</button><button data-cmd="reverse">Inverti verso</button></div>`;
+      } else if (s.type === 'bezier') {
+        h += xy('Inizio', 'p1', s.p1) + xy('Controllo 1', 'c1', s.c1) + xy('Controllo 2', 'c2', s.c2) + xy('Fine', 'p2', s.p2);
+        h += `<div class="btn-row"><button data-cmd="reverse">Inverti verso</button></div>`;
+      } else if (s.type === 'polygon') {
+        const fm = !s.fill || s.fill === 'none' ? 'none' : s.fill.toLowerCase() === '#ffffff' ? 'white' : 'color';
+        h += '<div class="sub">Carta</div>';
+        h += `<label class="check"><input type="checkbox" data-k="closed" data-rerender="1" ${s.closed ? 'checked' : ''}> Forma chiusa</label>`;
+        if (s.closed) {
+          h += row('Riempimento', `<select data-k="_fill" data-rerender="1">${opt('none', 'Nessuno', fm)}${opt('white', 'Bianco', fm)}${opt('color', 'Colore', fm)}</select>`);
+          if (fm === 'color') h += row('Colore', `<input type="color" data-k="fill" value="${s.fill}">`);
+        }
+        h += `<p class="hint">${s.points.length} vertici. Trascina le maniglie per modificarli.</p>`;
+        h += `<div class="btn-row"><button data-cmd="reverse">Inverti verso</button></div>`;
+      } else if (s.type === 'text') {
+        h += `<label class="row col">Testo<textarea data-k="text" rows="3">${esc(s.text)}</textarea></label>`;
+        h += row('Dimensione (mm)', numIn('size', s.size || 5, 0.5, 'min="0.5"'));
+        h += row('Colore', `<input type="color" data-k="color" value="${s.color || '#000000'}">`);
+        h += `<label class="check"><input type="checkbox" data-k="bold" ${s.bold ? 'checked' : ''}> Grassetto</label>`;
+        h += row('Allineamento', `<select data-k="anchor">${opt('start', 'Sinistra', s.anchor)}${opt('middle', 'Centro', s.anchor)}${opt('end', 'Destra', s.anchor)}</select>`);
+        h += xy('Posizione', '_pos', { x: s.x, y: s.y });
+      } else if (s.type === 'symbol') {
+        const def = SYM.get(s.symbol) || {};
+        h += '<div class="sub">Simbolo</div>';
+        h += row('Rotazione (°)', numIn('rotation', s.rotation || 0, settings.angleStep || 1));
+        h += row('Scala', numIn('scale', s.scale || 1, 0.05, 'min="0.05"'));
+        h += `<label class="check"><input type="checkbox" data-k="flipX" ${s.flipX ? 'checked' : ''}> Specchiato</label>`;
+        h += row('Colore', `<input type="color" data-k="color" value="${s.color || '#000000'}">`);
+        h += row('Spessore (mm)', numIn('width', s.width || 0.35, 0.05, 'min="0.01"'));
+        for (const p of def.params || []) {
+          const v = (s.params || {})[p.key];
+          if (p.type === 'text') h += row(p.label, `<input type="text" data-k="params.${p.key}" value="${esc(v == null ? p.default : v)}">`);
+          else h += row(p.label, numIn('params.' + p.key, v == null ? p.default : v, 1, `min="${p.min}" max="${p.max}"`));
+        }
+        h += xy('Posizione', '_pos', { x: s.x, y: s.y });
+      } else if (s.type === 'point') {
+        h += xy('Posizione', '_pos', { x: s.x, y: s.y });
+        h += `<p class="hint">I punti di riferimento sono visibili in rosso nell'editor; nell'SVG vengono esportati solo se attivato nelle impostazioni del documento.</p>`;
+      }
+    }
+    box.innerHTML = h;
+  }
+
+  function docProps() {
+    const d = st.doc, L = d.settings.layout;
+    const sizes = Object.keys(PAGE_SIZES).map(k => opt(k, `${k} (${PAGE_SIZES[k][0]}×${PAGE_SIZES[k][1]} mm)`, d.page.size)).join('') + opt('Custom', 'Personalizzata', d.page.size);
+    return `
+      <label class="row col">Titolo del diagramma <input type="text" data-k="doc.title" value="${esc(d.title || '')}"></label>
+      <label class="row col">Nome pagina corrente <input type="text" data-k="doc.pageName" value="${esc(page().name || '')}"></label>
+      <div class="sub">Formato pagina (tutte le pagine)</div>
+      ${row('Formato', `<select data-k="doc.size">${sizes}</select>`)}
+      ${row('Orientamento', `<select data-k="doc.orientation">${opt('portrait', 'Verticale', d.page.orientation)}${opt('landscape', 'Orizzontale', d.page.orientation)}</select>`)}
+      <div class="xy"><span>L</span>${numIn('doc.width', d.page.width, 1, 'min="10"')}<span>A</span>${numIn('doc.height', d.page.height, 1, 'min="10"')}</div>
+      <div class="sub">Griglia dei passi (guida, non esportata)</div>
+      <label class="check"><input type="checkbox" data-k="doc.layout.show" ${L.show ? 'checked' : ''}> Mostra riquadri dei passi</label>
+      <div class="xy"><span>col</span>${numIn('doc.layout.cols', L.cols, 1, 'min="1" max="12"')}<span>righe</span>${numIn('doc.layout.rows', L.rows, 1, 'min="1" max="12"')}</div>
+      ${row('Margine (mm)', numIn('doc.layout.margin', L.margin, 1, 'min="0"'))}
+      <div class="sub">Esportazione</div>
+      <label class="check"><input type="checkbox" data-k="doc.exportPoints" ${d.settings.exportPoints ? 'checked' : ''}> Esporta i punti di riferimento</label>
+      <label class="check"><input type="checkbox" data-k="doc.exportBackground" ${d.settings.exportBackground !== false ? 'checked' : ''}> Sfondo bianco nella pagina</label>
+      ${row('Scala tratteggi', numIn('doc.dashScale', d.settings.dashScale || 1, 0.1, 'min="0.1"'))}
+      <p class="hint">Nessun oggetto selezionato. Seleziona un oggetto per modificarne le proprietà.</p>`;
+  }
+
+  let propSession = false;
+  function setPath(obj, path, v) {
+    const parts = path.split('.');
+    let o = obj;
+    for (let i = 0; i < parts.length - 1; i++) { if (o[parts[i]] == null || typeof o[parts[i]] !== 'object') o[parts[i]] = {}; o = o[parts[i]]; }
+    o[parts[parts.length - 1]] = v;
+  }
+
+  function applyProp(el) {
+    const k = el.dataset.k;
+    if (!k) return;
+    let v = el.type === 'checkbox' ? el.checked : el.value;
+    if (el.type === 'number') { v = parseFloat(v); if (!isFinite(v)) return; }
+    if (!propSession) { pushHistory(); propSession = true; }
+    if (k.startsWith('doc.')) { applyDocProp(k.slice(4), v, el); return; }
+    for (const s of selectedShapes()) applyShapeProp(s, k, v);
+    invalidate(); renderCanvas(); scheduleThumbs(); markDirty();
+    if (el.dataset.rerender) renderProps();
+  }
+
+  function applyShapeProp(s, k, v) {
+    if (k === '_preset') {
+      if (!s.style || !v) return;
+      const size = s.style.arrowSize;
+      s.style = R.makeStyle(v); s.style.arrowSize = size || 3;
+      return;
+    }
+    if (k.startsWith('style.')) {
+      if (!s.style || v === '') return;
+      setPath(s, k, v); s.style.preset = '';
+      return;
+    }
+    if (k === '_length' && s.type === 'line') { if (v <= 0) return; s.p2 = G.add(s.p1, G.mul(G.dirFromDisp(G.dispAngle(s.p1, s.p2)), v)); return; }
+    if (k === '_angle' && s.type === 'line') { const L = G.dist(s.p1, s.p2); s.p2 = G.add(s.p1, G.mul(G.dirFromDisp(v), L)); return; }
+    if (k === '_span' && s.type === 'arc') { const sp = Math.max(-359, Math.min(359, v)); s.bulge = G.bulgeForSpan(G.rad(sp)); return; }
+    if (k === '_fill' && s.type === 'polygon') { s.fill = v === 'none' ? 'none' : v === 'white' ? '#ffffff' : (s.fill && s.fill !== 'none' && s.fill.toLowerCase() !== '#ffffff' ? s.fill : st.fillColor); return; }
+    if (k.startsWith('_pos.')) { if (k === '_pos.x') s.x = v; else s.y = v; return; }
+    if (k.startsWith('params.')) { if (s.type !== 'symbol') return; s.params = s.params || {}; s.params[k.slice(7)] = v; return; }
+    setPath(s, k, v);
+  }
+
+  function applyDocProp(k, v, el) {
+    const d = st.doc;
+    let rerender = false;
+    switch (k) {
+      case 'title': d.title = v; break;
+      case 'pageName': page().name = v; break;
+      case 'size': {
+        d.page.size = v;
+        if (PAGE_SIZES[v]) {
+          const [a, b] = PAGE_SIZES[v];
+          d.page.width = d.page.orientation === 'landscape' ? Math.max(a, b) : Math.min(a, b);
+          d.page.height = d.page.orientation === 'landscape' ? Math.min(a, b) : Math.max(a, b);
+        }
+        rerender = true; break;
+      }
+      case 'orientation': {
+        d.page.orientation = v;
+        const a = d.page.width, b = d.page.height;
+        d.page.width = v === 'landscape' ? Math.max(a, b) : Math.min(a, b);
+        d.page.height = v === 'landscape' ? Math.min(a, b) : Math.max(a, b);
+        rerender = true; break;
+      }
+      case 'width': case 'height': if (v >= 10) { d.page[k] = v; d.page.size = 'Custom'; } break;
+      case 'layout.show': case 'layout.cols': case 'layout.rows': case 'layout.margin': setPath(d.settings, k, v); break;
+      case 'exportPoints': case 'exportBackground': case 'dashScale': d.settings[k] = v; break;
+    }
+    markDirty();
+    renderCanvas(); scheduleThumbs();
+    if (rerender) { renderProps(); renderPages(); zoomFit(); }
+    else if (k === 'pageName') renderPages();
+    void el;
+  }
+
+  const propsBox = $('#props');
+  propsBox.addEventListener('input', (e) => { if (e.target.matches('textarea, input[type=text], input[type=number], input[type=color]')) applyProp(e.target); });
+  propsBox.addEventListener('change', (e) => {
+    if (!e.target.matches('textarea, input[type=text], input[type=number], input[type=color]')) applyProp(e.target);
+    propSession = false;
+    // aggiorna campi derivati (lunghezza, angolo...) dopo il commit
+    if (e.target.dataset.k && /^(_|p1|p2|c1|c2)/.test(e.target.dataset.k)) renderProps();
+  });
+  propsBox.addEventListener('focusout', () => { propSession = false; });
+  propsBox.addEventListener('click', (e) => { const b = e.target.closest('button[data-cmd]'); if (b) runCmd(b.dataset.cmd); });
+
+  // ------------------------------------------------------------------
+  // Tavolozza dei simboli
+  // ------------------------------------------------------------------
+  function buildPalette() {
+    let h = '', cat = '';
+    for (const s of SYM.list) {
+      if (s.cat !== cat) { cat = s.cat; h += `<div class="palette-cat">${esc(cat)}</div>`; }
+      h += `<div class="sym" draggable="true" data-sym="${s.id}" title="${esc(s.name)} — trascina nel diagramma o fai clic">${SYM.preview(s.id, 44)}<span>${esc(s.name)}</span></div>`;
+    }
+    const pal = $('#palette');
+    pal.innerHTML = h;
+    pal.addEventListener('dragstart', (e) => {
+      const it = e.target.closest('.sym'); if (!it) return;
+      e.dataTransfer.setData('application/x-origami-symbol', it.dataset.sym);
+      e.dataTransfer.setData('text/plain', it.dataset.sym);
+      e.dataTransfer.effectAllowed = 'copy';
+    });
+    pal.addEventListener('click', (e) => {
+      const it = e.target.closest('.sym'); if (!it) return;
+      const r = svg.getBoundingClientRect();
+      let p = screenToWorld(r.width / 2, r.height / 2);
+      const { width: W, height: H } = st.doc.page;
+      p = { x: Math.max(10, Math.min(W - 10, p.x)), y: Math.max(10, Math.min(H - 10, p.y)) };
+      placeSymbol(it.dataset.sym, p);
+    });
+    wrap.addEventListener('dragover', (e) => {
+      if (![...e.dataTransfer.types].includes('application/x-origami-symbol')) return;
+      e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; wrap.classList.add('dragover');
+    });
+    wrap.addEventListener('dragleave', (e) => { if (!wrap.contains(e.relatedTarget)) wrap.classList.remove('dragover'); });
+    wrap.addEventListener('drop', (e) => {
+      wrap.classList.remove('dragover');
+      const id = e.dataTransfer.getData('application/x-origami-symbol');
+      if (!id || !SYM.get(id)) return;
+      e.preventDefault();
+      const s = evtScreen(e);
+      st.mouse.alt = e.altKey;
+      const raw = screenToWorld(s.x, s.y);
+      const snap = findSnap(raw, null);
+      placeSymbol(id, snap && snap.kind !== 'on' ? snap.p : raw);
+    });
+  }
+
+  function placeSymbol(symId, p) {
+    pushHistory();
+    const s = addShape({ type: 'symbol', symbol: symId, x: p.x, y: p.y, rotation: 0, scale: 1, flipX: false, color: '#000000', width: 0.35, fill: '#ffffff', params: SYM.defaultParams(symId) });
+    if (st.tool !== 'select') setTool('select');
+    st.sel = new Set([s.id]);
+    renderAll();
+  }
+
+  // ------------------------------------------------------------------
+  // Pagine
+  // ------------------------------------------------------------------
+  function renderPages() {
+    const { width: W, height: H } = st.doc.page;
+    const tw = 54, th = Math.round(tw * H / W);
+    const o = { exportMode: true, exportPoints: false, dashScale: st.doc.settings.dashScale };
+    $('#pages-list').innerHTML = st.doc.pages.map((p, i) =>
+      `<div class="page-thumb ${i === st.pageIdx ? 'on' : ''}" data-page="${i}" title="${esc(p.name)}">
+        <svg width="${tw}" height="${th}" viewBox="0 0 ${W} ${H}">${R.pageContent(p, o)}</svg>${i + 1}. ${esc(p.name.length > 12 ? p.name.slice(0, 11) + '…' : p.name)}</div>`).join('');
+    $('#pages-list .page-thumb.on') && $('#pages-list .page-thumb.on').scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  }
+  let thumbTimer = null;
+  function scheduleThumbs() { clearTimeout(thumbTimer); thumbTimer = setTimeout(renderPages, 250); }
+
+  $('#pages-list').addEventListener('click', (e) => {
+    const t = e.target.closest('.page-thumb'); if (!t) return;
+    gotoPage(Number(t.dataset.page));
+  });
+  function gotoPage(i) {
+    if (i < 0 || i >= st.doc.pages.length) return;
+    st.pageIdx = i; st.sel.clear(); st.drawing = null; invalidate(); renderAll();
+  }
+  function addPage(dup) {
+    pushHistory();
+    const p = dup ? clone(page()) : newPage(st.doc.pages.length + 1);
+    if (dup) { p.id = uid(); p.name = page().name + ' (copia)'; p.shapes.forEach(s => { s.id = uid(); }); }
+    st.doc.pages.splice(st.pageIdx + 1, 0, p);
+    gotoPage(st.pageIdx + 1);
+  }
+  async function deletePage() {
+    if (st.doc.pages.length <= 1) { toast('Il documento deve avere almeno una pagina'); return; }
+    if (page().shapes.length && !(await confirmDialog(`Eliminare la pagina "${esc(page().name)}" e il suo contenuto?`, 'Elimina'))) return;
+    pushHistory();
+    st.doc.pages.splice(st.pageIdx, 1);
+    gotoPage(Math.max(0, st.pageIdx - 1));
+  }
+  function movePage(dir) {
+    const i = st.pageIdx, j = i + dir;
+    if (j < 0 || j >= st.doc.pages.length) return;
+    pushHistory();
+    const ps = st.doc.pages;
+    [ps[i], ps[j]] = [ps[j], ps[i]];
+    gotoPage(j);
+  }
+
+  // ------------------------------------------------------------------
+  // File: progetto, esportazione SVG
+  // ------------------------------------------------------------------
+  function download(name, content, mime) {
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([content], { type: mime }));
+    a.download = name;
+    document.body.appendChild(a); a.click();
+    setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1500);
+  }
+  const PROJECT_FILTERS = [{ name: 'Progetto Origami Diagrammer', extensions: ['origami'] }];
+  const SVG_FILTERS = [{ name: 'Immagine SVG', extensions: ['svg'] }];
+
+  async function saveProject(saveAs) {
+    const content = JSON.stringify(st.doc, null, 1);
+    if (native) {
+      try {
+        const p = await native.saveFile({ content, filePath: saveAs ? null : st.filePath, defaultPath: baseName() + '.origami', filters: PROJECT_FILTERS });
+        if (!p) return;
+        st.filePath = p; markDirty(false); toast('Progetto salvato');
+      } catch (err) { toast('Errore nel salvataggio: ' + err.message); }
+    } else {
+      download(baseName() + '.origami', content, 'application/json');
+      markDirty(false);
+    }
+  }
+
+  function loadFromText(text, path) {
+    try {
+      const d = normalizeDoc(JSON.parse(text));
+      st.doc = d; st.pageIdx = 0; st.sel.clear(); st.undo = []; st.redo = []; st.drawing = null;
+      st.filePath = path || null;
+      invalidate(); markDirty(false); renderAll(); zoomFit();
+      toast('Progetto aperto');
+    } catch (err) { toast('Impossibile aprire il file: ' + err.message); }
+  }
+
+  async function openProject() {
+    if (st.dirty && !(await confirmDialog('Ci sono modifiche non salvate. Aprire un altro progetto?', 'Apri'))) return;
+    if (native) {
+      const r = await native.openFile({ filters: PROJECT_FILTERS.concat([{ name: 'Tutti i file', extensions: ['*'] }]) });
+      if (r) loadFromText(r.content, r.path);
+    } else {
+      const fi = $('#file-input');
+      fi.value = '';
+      fi.onchange = () => { const f = fi.files[0]; if (!f) return; f.text().then(t => loadFromText(t, null)); };
+      fi.click();
+    }
+  }
+
+  async function newProject() {
+    if (st.dirty && !(await confirmDialog('Ci sono modifiche non salvate. Creare un nuovo progetto?', 'Nuovo'))) return;
+    st.doc = newDoc(); st.pageIdx = 0; st.sel.clear(); st.undo = []; st.redo = []; st.filePath = null; st.drawing = null;
+    invalidate(); markDirty(false); renderAll(); zoomFit();
+  }
+
+  async function saveSvg(name, content) {
+    if (native) {
+      try {
+        const p = await native.saveFile({ content, defaultPath: name, filters: SVG_FILTERS });
+        if (p) toast('SVG esportato: ' + p.split(/[\\/]/).pop());
+      } catch (err) { toast('Errore: ' + err.message); }
+    } else download(name, content, 'image/svg+xml');
+  }
+  const safeName = (s) => String(s || '').replace(/[\\/:*?"<>|]+/g, '_').trim();
+
+  function exportPage() {
+    const p = page();
+    saveSvg(`${baseName()}-${safeName(p.name) || 'pagina-' + (st.pageIdx + 1)}.svg`, R.exportPage(st.doc, p));
+  }
+
+  function exportMultiDialog() {
+    openModal(`
+      <h2>Esporta tutte le pagine (${st.doc.pages.length})</h2>
+      <label class="opt"><input type="radio" name="exp" value="inkscape" checked><div><b>Un unico SVG multipagina</b>
+        <small>Pagine vere leggibili da Inkscape 1.2+ (una pagina per livello). Altri programmi mostrano la prima pagina.</small></div></label>
+      <label class="opt"><input type="radio" name="exp" value="stack"><div><b>Un unico SVG con le pagine impilate</b>
+        <small>Tutte le pagine una sotto l'altra in un solo foglio: compatibile con qualsiasi programma e browser.</small></div></label>
+      <label class="opt"><input type="radio" name="exp" value="files"><div><b>Un file SVG per ogni pagina</b>
+        <small>Scegli una cartella: verranno creati ${esc(baseName())}-01.svg, -02.svg, …</small></div></label>
+      <div class="actions"><button data-modal="cancel">Annulla</button><button class="accent" data-modal="ok">Esporta</button></div>`,
+      async (ok) => {
+        if (!ok) return;
+        const mode = ($('#modal input[name=exp]:checked') || {}).value;
+        closeModal();
+        if (mode === 'files') {
+          const files = st.doc.pages.map((p, i) => ({ name: `${baseName()}-${String(i + 1).padStart(2, '0')}.svg`, content: R.exportPage(st.doc, p) }));
+          if (native) {
+            try { const dir = await native.saveFilesToFolder({ files }); if (dir) toast(`${files.length} file SVG salvati`); }
+            catch (err) { toast('Errore: ' + err.message); }
+          } else files.forEach((f, i) => setTimeout(() => download(f.name, f.content, 'image/svg+xml'), i * 300));
+        } else {
+          saveSvg(`${baseName()}${mode === 'stack' ? '-pagine' : '-multipagina'}.svg`, R.exportMulti(st.doc, mode));
+        }
+      });
+  }
+
+  // ------------------------------------------------------------------
+  // Finestre modali, messaggi, guida
+  // ------------------------------------------------------------------
+  let modalCb = null;
+  function openModal(html, cb) {
+    $('#modal-content').innerHTML = html;
+    $('#modal').classList.remove('hidden');
+    modalCb = cb || null;
+    const okb = $('#modal [data-modal=ok]'); if (okb) okb.focus();
+  }
+  function closeModal(result) {
+    if ($('#modal').classList.contains('hidden')) return;
+    $('#modal').classList.add('hidden');
+    const cb = modalCb; modalCb = null;
+    if (cb && result !== undefined) cb(result);
+  }
+  $('#modal').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-modal]');
+    if (b) {
+      const ok = b.dataset.modal === 'ok';
+      const cb = modalCb;
+      if (ok && cb) { modalCb = null; cb(true); if (!$('#modal').classList.contains('hidden') && !modalCb) $('#modal').classList.add('hidden'); }
+      else closeModal(false);
+    } else if (e.target.id === 'modal') closeModal(false);
+  });
+  function confirmDialog(msg, okLabel) {
+    return new Promise((resolve) => {
+      openModal(`<h2>Conferma</h2><p>${msg}</p><div class="actions"><button data-modal="cancel">Annulla</button><button class="accent" data-modal="ok">${esc(okLabel || 'OK')}</button></div>`,
+        (ok) => { $('#modal').classList.add('hidden'); resolve(!!ok); });
+    });
+  }
+  let toastTimer = null;
+  function toast(msg) {
+    const t = $('#toast'); t.textContent = msg; t.classList.remove('hidden');
+    clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.add('hidden'), 2600);
+  }
+  function showHelp() {
+    const rows = [
+      ['V L C B R P D K T', 'Strumenti: seleziona, linea, arco, Bézier, rettangolo, poligono, dividi, punto, testo'],
+      ['Ctrl (tenuto)', 'Blocca l\'angolo ai multipli del passo (e agli angoli aggiuntivi). Sulle curve blocca la tangente; sul rettangolo crea un quadrato; durante lo spostamento vincola la direzione'],
+      ['Alt (tenuto)', 'Disattiva l\'aggancio ai punti'],
+      ['Maiusc + clic', 'Aggiungi / togli dalla selezione'],
+      ['Canc', 'Elimina la selezione'],
+      ['Frecce', 'Sposta di 1 mm (Maiusc 5 mm, Alt 0,1 mm)'],
+      ['Ctrl+C / X / V / D', 'Copia / taglia / incolla / duplica (si può incollare su un\'altra pagina)'],
+      ['Ctrl+Z / Ctrl+Y', 'Annulla / ripeti'],
+      ['Ctrl+S / Ctrl+O / Ctrl+N', 'Salva / apri / nuovo progetto'],
+      ['Ctrl+E / Ctrl+Maiusc+E', 'Esporta SVG pagina / multipagina'],
+      ['Rotellina', 'Zoom (Maiusc = scorrimento orizzontale)'],
+      ['Tasto centrale o Spazio + trascina', 'Sposta la vista'],
+      ['+ / − / 0', 'Zoom avanti / indietro / adatta pagina'],
+      ['Invio / tasto destro', 'Termina poligono o Bézier'],
+      ['Esc', 'Annulla il disegno in corso / deseleziona']
+    ];
+    openModal(`<h2>Guida rapida</h2><table>${rows.map(r => `<tr><td>${r[0]}</td><td>${r[1]}</td></tr>`).join('')}</table>
+      <p class="hint">Simboli: trascinali dalla tavolozza a destra. Selezionato un simbolo, usa la maniglia verde per ruotarlo (Ctrl = a passi) e quella quadrata per scalarlo.</p>
+      <div class="actions"><button class="accent" data-modal="cancel">Chiudi</button></div>`);
+  }
+
+  // ------------------------------------------------------------------
+  // Comandi
+  // ------------------------------------------------------------------
+  const CMDS = {
+    new: newProject, open: openProject, save: () => saveProject(false), saveAs: () => saveProject(true),
+    exportPage, exportMulti: exportMultiDialog, undo, redo,
+    zoomIn: () => { const r = svg.getBoundingClientRect(); zoomAt(1.25, r.width / 2, r.height / 2); },
+    zoomOut: () => { const r = svg.getBoundingClientRect(); zoomAt(0.8, r.width / 2, r.height / 2); },
+    zoomFit, help: showHelp,
+    addPage: () => addPage(false), dupPage: () => addPage(true), delPage: deletePage,
+    pageLeft: () => movePage(-1), pageRight: () => movePage(1),
+    duplicate: () => duplicateSelection(), delete: deleteSelection,
+    toFront: () => reorder('front'), toBack: () => reorder('back'),
+    mirrorH: () => transformSelection('mirrorH'), mirrorV: () => transformSelection('mirrorV'),
+    rotL: () => transformSelection('rotate', Number(settings.angleStep) || 90),
+    rotR: () => transformSelection('rotate', -(Number(settings.angleStep) || 90)),
+    flipArc: () => { pushHistory(); for (const s of selectedShapes()) if (s.type === 'arc') s.bulge = -s.bulge; invalidate(); renderAll(); },
+    reverse: () => {
+      pushHistory();
+      for (const s of selectedShapes()) {
+        if (s.type === 'line' || s.type === 'arc') { [s.p1, s.p2] = [s.p2, s.p1]; if (s.type === 'arc') s.bulge = -s.bulge; }
+        else if (s.type === 'bezier') { [s.p1, s.p2] = [s.p2, s.p1]; [s.c1, s.c2] = [s.c2, s.c1]; }
+        else if (s.type === 'polygon') s.points.reverse();
+        if (s.style) [s.style.arrowStart, s.style.arrowEnd] = [s.style.arrowEnd, s.style.arrowStart];
+      }
+      invalidate(); renderAll();
+    }
+  };
+  function runCmd(name) { if (CMDS[name]) CMDS[name](); }
+  $('#toolbar').addEventListener('click', (e) => { const b = e.target.closest('button[data-cmd]'); if (b) runCmd(b.dataset.cmd); });
+  $('#pages-bar').addEventListener('click', (e) => { const b = e.target.closest('button[data-cmd]'); if (b) runCmd(b.dataset.cmd); });
+
+  // ------------------------------------------------------------------
+  // Avvio
+  // ------------------------------------------------------------------
+  buildTools();
+  buildPalette();
+  bindSettings();
+  setTool('select');
+  renderAll();
+  requestAnimationFrame(zoomFit);
+  window.addEventListener('resize', () => renderCanvas());
+  if (native) native.onOpenPath(async (p) => {
+    if (st.dirty && !(await confirmDialog('Ci sono modifiche non salvate. Aprire il file?', 'Apri'))) return;
+    const r = await native.readPath(p); loadFromText(r.content, r.path);
+  });
+  if (!native) window.addEventListener('beforeunload', (e) => { if (st.dirty) { e.preventDefault(); e.returnValue = ''; } });
+
+  // Interfaccia minima per test automatici e debug
+  window.OD.app = { st, settings, setTool, renderAll, exportPage: () => R.exportPage(st.doc, page()), exportMulti: (m) => R.exportMulti(st.doc, m), loadFromText, zoomFit };
+})();

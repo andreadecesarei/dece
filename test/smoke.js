@@ -1,0 +1,177 @@
+// Test di fumo: carica l'interfaccia in Chromium (senza Electron) e prova le funzioni principali.
+// Uso: node test/smoke.js [cartella-screenshot]
+const path = require('path');
+const fs = require('fs');
+const { chromium } = require('playwright');
+
+const outDir = process.argv[2] || path.join(__dirname, 'out');
+fs.mkdirSync(outDir, { recursive: true });
+
+function assert(cond, msg) { if (!cond) throw new Error('FALLITO: ' + msg); console.log('ok  -', msg); }
+
+(async () => {
+  const browser = await chromium.launch();
+  const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+  const errors = [];
+  page.on('pageerror', e => errors.push(e.message));
+  page.on('console', m => { if (m.type() === 'error') errors.push(m.text()); });
+  await page.goto('file://' + path.join(__dirname, '..', 'src', 'index.html'));
+  await page.waitForTimeout(300);
+
+  // coordinate schermo di un punto in mm
+  const toScreen = async (x, y) => page.evaluate(([x, y]) => {
+    const v = OD.app.st.view, r = document.getElementById('canvas').getBoundingClientRect();
+    return { x: r.left + v.x + x * v.zoom, y: r.top + v.y + y * v.zoom };
+  }, [x, y]);
+  const clickAt = async (x, y) => { const p = await toScreen(x, y); await page.mouse.click(p.x, p.y); };
+  const moveTo = async (x, y) => { const p = await toScreen(x, y); await page.mouse.move(p.x, p.y, { steps: 4 }); };
+  const shapes = () => page.evaluate(() => OD.app.st.doc.pages[OD.app.st.pageIdx].shapes);
+
+  // 1) carta quadrata con il rettangolo + Ctrl
+  await page.keyboard.press('r');
+  await clickAt(30, 40);
+  await page.keyboard.down('Control');
+  await moveTo(130, 135);
+  await page.keyboard.up('Control');
+  // rilascio Ctrl prima del clic -> il clic finale avviene senza ctrl, quindi rifacciamo con Ctrl premuto
+  await page.keyboard.down('Control');
+  await clickAt(130, 135);
+  await page.keyboard.up('Control');
+  let s = await shapes();
+  assert(s.length === 1 && s[0].type === 'polygon', 'rettangolo creato');
+  const w = Math.abs(s[0].points[1].x - s[0].points[0].x), h = Math.abs(s[0].points[2].y - s[0].points[1].y);
+  assert(Math.abs(w - h) < 1e-6, `Ctrl crea un quadrato (${w.toFixed(2)} x ${h.toFixed(2)})`);
+
+  // 2) linea con blocco angolo a 22.5°: da un vertice verso un punto qualunque
+  await page.keyboard.press('l');
+  await clickAt(30, 40);           // aggancia al vertice
+  await page.keyboard.down('Control');
+  await moveTo(80, 62);            // direzione ~ -23.7° -> 337.5°
+  await clickAt(80, 62);
+  await page.keyboard.up('Control');
+  s = await shapes();
+  const ln = s[s.length - 1];
+  const ang = await page.evaluate((l) => OD.G.dispAngle(l.p1, l.p2), ln);
+  assert(ln.type === 'line' && Math.abs(ang - 337.5) < 1e-6, `linea bloccata a 337.5° (era ${ang.toFixed(3)})`);
+
+  // 3) linea con Ctrl che si ferma sull'intersezione con il bordo destro (x=130)
+  await clickAt(30, 40);
+  await page.keyboard.down('Control');
+  await clickAt(129, 81);
+  await page.keyboard.up('Control');
+  s = await shapes();
+  const ln2 = s[s.length - 1];
+  const edgeX = s[0].points[1].x;
+  assert(Math.abs(ln2.p2.x - edgeX) < 1e-9, `con Ctrl il punto si aggancia al bordo lungo il raggio (x=${ln2.p2.x.toFixed(4)})`);
+
+  // 4) angolo personalizzabile dalla GUI: passo 15°
+  await page.fill('#angle-step', '15');
+  await clickAt(30, 135);
+  await page.keyboard.down('Control');
+  await clickAt(70, 112);
+  await page.keyboard.up('Control');
+  s = await shapes();
+  const ang2 = await page.evaluate((l) => OD.G.dispAngle(l.p1, l.p2), s[s.length - 1]);
+  assert(Math.abs(ang2 - 30) < 1e-6, `passo configurato a 15° -> linea a 30° (era ${ang2.toFixed(3)})`);
+  await page.click('#angle-presets button[data-a="22.5"]');
+
+  // 5) arco con tangente bloccata
+  await page.keyboard.press('c');
+  await clickAt(40, 170);
+  await clickAt(100, 170);
+  await page.keyboard.down('Control');
+  await moveTo(70, 150);
+  await clickAt(70, 150);
+  await page.keyboard.up('Control');
+  s = await shapes();
+  const arc = s[s.length - 1];
+  const tang = await page.evaluate((a) => { const g = OD.G.arcGeom(a.p1, a.p2, a.bulge); return OD.G.dispAngleOfVec(OD.G.arcTangent(g, 0)); }, arc);
+  assert(arc.type === 'arc' && Math.abs(tang / 22.5 - Math.round(tang / 22.5)) < 1e-6, `arco con tangente iniziale bloccata (${tang.toFixed(3)}°)`);
+
+  // 6) Bézier
+  await page.keyboard.press('b');
+  await clickAt(40, 200); await clickAt(110, 200);
+  await page.keyboard.down('Control'); await clickAt(60, 185); await page.keyboard.up('Control');
+  await clickAt(95, 215);
+  s = await shapes();
+  const bz = s[s.length - 1];
+  const ta = await page.evaluate((b) => OD.G.dispAngle(b.p1, b.c1), bz);
+  assert(bz.type === 'bezier' && Math.abs(ta / 22.5 - Math.round(ta / 22.5)) < 1e-6, `Bézier con primo controllo bloccato a ${ta.toFixed(2)}°`);
+
+  // 7) dividi la linea diagonale in 3 parti (punti)
+  await page.keyboard.press('d');
+  await page.click('#div-mode button[data-mode="equal"]');
+  await page.click('#tool-options button[data-n="3"]');
+  const n0 = (await shapes()).length;
+  const mid = await page.evaluate((l) => OD.G.lerp(l.p1, l.p2, 0.45), ln2);
+  await clickAt(mid.x, mid.y);
+  s = await shapes();
+  assert(s.length === n0 + 2 && s.slice(-2).every(o => o.type === 'point'), 'divisione in 3 parti: 2 punti aggiunti');
+
+  // 8) dividi per rapporto e spezza
+  await page.click('#div-mode button[data-mode="ratio"]');
+  await page.fill('#div-ratio', 'sqrt(2)-1');
+  await page.click('#div-action button[data-action="split"]');
+  const firstLine = (await shapes()).find(o => o.type === 'line');
+  const near = await page.evaluate((l) => OD.G.lerp(l.p1, l.p2, 0.2), firstLine);
+  const before = (await shapes()).length;
+  await clickAt(near.x, near.y);
+  s = await shapes();
+  assert(s.length === before + 1, 'linea spezzata in 2 segmenti con rapporto √2−1');
+
+  // 9) simbolo trascinato dalla tavolozza (drag & drop HTML5)
+  const target = await toScreen(150, 60);
+  const dt = await page.evaluateHandle(() => new DataTransfer());
+  await page.dispatchEvent('.sym[data-sym="valley-arrow"]', 'dragstart', { dataTransfer: dt });
+  await page.dispatchEvent('#canvas-wrap', 'dragover', { dataTransfer: dt, clientX: target.x, clientY: target.y });
+  await page.dispatchEvent('#canvas-wrap', 'drop', { dataTransfer: dt, clientX: target.x, clientY: target.y });
+  s = await shapes();
+  const sym = s[s.length - 1];
+  assert(sym.type === 'symbol' && sym.symbol === 'valley-arrow' && Math.abs(sym.x - 150) < 0.5, 'simbolo "piega a valle" rilasciato nel diagramma');
+  // altri simboli via clic
+  for (const id of ['turn-over', 'rotate', 'step', 'equal', 'push']) await page.click(`.sym[data-sym="${id}"]`);
+
+  // 10) seleziona e modifica il tipo di linea dal pannello
+  await page.keyboard.press('v');
+  const lnS = await toScreen(...Object.values(await page.evaluate((l) => OD.G.lerp(l.p1, l.p2, 0.5), ln)));
+  await page.mouse.click(lnS.x, lnS.y);
+  const selCount = await page.evaluate(() => OD.app.st.sel.size);
+  assert(selCount === 1, 'clic su una linea la seleziona');
+  await page.selectOption('#props select[data-k="_preset"]', 'mountain');
+  s = await shapes();
+  assert(s.some(o => o.style && o.style.dash === 'mountain'), 'stile cambiato in piega a monte');
+
+  // 11) annulla / ripeti
+  await page.keyboard.press('Control+z');
+  s = await shapes();
+  assert(!s.some(o => o.style && o.style.dash === 'mountain'), 'Ctrl+Z annulla');
+  await page.keyboard.press('Control+y');
+
+  // 12) seconda pagina + esportazioni
+  await page.click('button[data-cmd="dupPage"]');
+  const nPages = await page.evaluate(() => OD.app.st.doc.pages.length);
+  assert(nPages === 2, 'pagina duplicata');
+  const single = await page.evaluate(() => OD.app.exportPage());
+  const multi = await page.evaluate(() => OD.app.exportMulti('inkscape'));
+  const stack = await page.evaluate(() => OD.app.exportMulti('stack'));
+  for (const [name, txt] of [['pagina', single], ['multipagina', multi], ['impilato', stack]]) {
+    fs.writeFileSync(path.join(outDir, `export-${name}.svg`), txt);
+    const okParse = await page.evaluate((t) => !new DOMParser().parseFromString(t, 'image/svg+xml').querySelector('parsererror'), txt);
+    assert(okParse, `SVG ${name} è XML valido`);
+  }
+  assert((multi.match(/<inkscape:page /g) || []).length === 2, 'SVG multipagina contiene 2 pagine Inkscape');
+
+  // 13) salva/ricarica progetto
+  const json = await page.evaluate(() => JSON.stringify(OD.app.st.doc));
+  await page.evaluate((j) => OD.app.loadFromText(j, null), json);
+  const json2 = await page.evaluate(() => JSON.stringify(OD.app.st.doc));
+  assert(json === json2, 'progetto ricaricato identico');
+
+  await page.evaluate(() => { OD.app.st.pageIdx = 0; OD.app.renderAll(); OD.app.zoomFit(); });
+  await page.keyboard.press('Escape');
+  await page.screenshot({ path: path.join(outDir, 'screenshot.png') });
+
+  assert(errors.length === 0, 'nessun errore in console' + (errors.length ? ': ' + errors.join(' | ') : ''));
+  await browser.close();
+  console.log('\nTutti i test superati.');
+})().catch(async (e) => { console.error(e.message); process.exit(1); });

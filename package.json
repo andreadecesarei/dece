@@ -1,0 +1,57 @@
+{
+  "name": "origami-diagrammer",
+  "productName": "Origami Diagrammer",
+  "version": "0.1.0",
+  "description": "Editor di diagrammi origami con esportazione SVG (pagina singola e multipagina)",
+  "main": "main.js",
+  "author": "dece",
+  "license": "MIT",
+  "scripts": {
+    "start": "electron .",
+    "dist:win": "electron-builder --win --x64",
+    "test": "node test/smoke.js"
+  },
+  "build": {
+    "appId": "it.dece.origamidiagrammer",
+    "productName": "Origami Diagrammer",
+    "files": [
+      "main.js",
+      "preload.js",
+      "src/**/*"
+    ],
+    "directories": {
+      "output": "dist"
+    },
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        },
+        {
+          "target": "portable",
+          "arch": [
+            "x64"
+          ]
+        }
+      ]
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true
+    },
+    "fileAssociations": [
+      {
+        "ext": "origami",
+        "name": "Progetto Origami Diagrammer",
+        "role": "Editor"
+      }
+    ]
+  },
+  "devDependencies": {
+    "electron": "^45.7.0",
+    "electron-builder": "^26.18.0"
+  }
+}

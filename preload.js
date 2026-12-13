@@ -1,0 +1,13 @@
+// Ponte sicuro tra renderer e processo principale
+const { contextBridge, ipcRenderer } = require('electron');
+
+contextBridge.exposeInMainWorld('native', {
+  isElectron: true,
+  saveFile: (opts) => ipcRenderer.invoke('save-file', opts),
+  saveFilesToFolder: (opts) => ipcRenderer.invoke('save-files-to-folder', opts),
+  openFile: (opts) => ipcRenderer.invoke('open-file', opts),
+  readPath: (p) => ipcRenderer.invoke('read-path', p),
+  setDirty: (v) => ipcRenderer.send('set-dirty', v),
+  setTitle: (t) => ipcRenderer.send('set-title', t),
+  onOpenPath: (cb) => ipcRenderer.on('open-path', (_e, p) => cb(p))
+});

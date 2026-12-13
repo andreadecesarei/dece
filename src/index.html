@@ -1,0 +1,136 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+  <meta charset="UTF-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; script-src 'self'">
+  <title>Origami Diagrammer</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <header id="toolbar">
+    <div class="brand">Origami&nbsp;Diagrammer</div>
+    <div class="group">
+      <button data-cmd="new" title="Nuovo progetto (Ctrl+N)">Nuovo</button>
+      <button data-cmd="open" title="Apri progetto (Ctrl+O)">Apri…</button>
+      <button data-cmd="save" title="Salva progetto (Ctrl+S)">Salva</button>
+      <button data-cmd="saveAs" title="Salva con nome (Ctrl+Shift+S)">Salva come…</button>
+    </div>
+    <div class="group">
+      <button data-cmd="exportPage" class="accent" title="Esporta la pagina corrente in SVG (Ctrl+E)">Esporta SVG pagina</button>
+      <button data-cmd="exportMulti" class="accent" title="Esporta tutte le pagine (Ctrl+Shift+E)">Esporta SVG multipagina…</button>
+    </div>
+    <div class="group">
+      <button data-cmd="undo" title="Annulla (Ctrl+Z)">↶</button>
+      <button data-cmd="redo" title="Ripeti (Ctrl+Y)">↷</button>
+    </div>
+    <div class="group">
+      <button data-cmd="zoomOut" title="Riduci (-)">−</button>
+      <span id="zoom-label">100%</span>
+      <button data-cmd="zoomIn" title="Ingrandisci (+)">+</button>
+      <button data-cmd="zoomFit" title="Adatta pagina (0)">Adatta</button>
+    </div>
+    <div class="spacer"></div>
+    <button data-cmd="help" title="Guida rapida (F1)">?</button>
+  </header>
+
+  <div id="main">
+    <aside id="left" class="panel">
+      <section>
+        <h3>Strumenti</h3>
+        <div id="tools" class="tool-grid"></div>
+      </section>
+
+      <section id="tool-options"></section>
+
+      <section>
+        <h3>Blocco angolo <span class="kbd">Ctrl</span></h3>
+        <label class="row">Passo (°)
+          <input id="angle-step" type="number" min="0" max="180" step="0.5">
+        </label>
+        <div class="chips" id="angle-presets"></div>
+        <label class="row col">Angoli aggiuntivi
+          <input id="angle-custom" type="text" placeholder="es. 30, 60, 26.565">
+        </label>
+        <p class="hint">Tieni premuto <b>Ctrl</b> mentre disegni o trascini: la direzione si blocca sui multipli del passo e sugli angoli aggiuntivi (resi simmetrici). Con le curve si blocca la tangente.</p>
+      </section>
+
+      <section>
+        <h3>Aggancio</h3>
+        <label class="check"><input id="snap-points" type="checkbox"> Punti (estremi, divisioni, vertici)</label>
+        <label class="check"><input id="snap-int" type="checkbox"> Intersezioni</label>
+        <label class="check"><input id="snap-mid" type="checkbox"> Punti medi</label>
+        <label class="check"><input id="snap-on" type="checkbox"> Sulla linea</label>
+        <label class="check"><input id="snap-grid" type="checkbox"> Griglia
+          <input id="grid-size" type="number" min="0.5" step="0.5" class="mini"> mm</label>
+        <label class="check"><input id="show-grid" type="checkbox"> Mostra griglia</label>
+        <p class="hint">Tieni premuto <b>Alt</b> per disattivare temporaneamente l'aggancio.</p>
+      </section>
+    </aside>
+
+    <div id="center">
+      <div id="canvas-wrap">
+        <svg id="canvas" xmlns="http://www.w3.org/2000/svg">
+          <defs>
+            <pattern id="grid-pattern" patternUnits="userSpaceOnUse" width="5" height="5">
+              <path id="grid-path" d="M 5 0 L 0 0 0 5" fill="none" stroke="#e4e8ee" stroke-width="0.1"/>
+            </pattern>
+            <filter id="page-shadow" x="-5%" y="-5%" width="110%" height="110%">
+              <feDropShadow dx="0" dy="0.6" stdDeviation="1.2" flood-opacity="0.25"/>
+            </filter>
+          </defs>
+          <g id="viewport">
+            <rect id="page-bg" x="0" y="0" width="210" height="297" fill="#fff" filter="url(#page-shadow)"/>
+            <rect id="grid-rect" x="0" y="0" width="210" height="297" fill="url(#grid-pattern)"/>
+            <g id="layout-guides"></g>
+            <g id="content"></g>
+            <g id="hit"></g>
+            <g id="overlay"></g>
+          </g>
+        </svg>
+        <div id="drop-hint">Rilascia il simbolo nel diagramma</div>
+      </div>
+      <div id="pages-bar">
+        <div id="pages-list"></div>
+        <div class="pages-actions">
+          <button data-cmd="addPage" title="Nuova pagina">+ Pagina</button>
+          <button data-cmd="dupPage" title="Duplica pagina">Duplica</button>
+          <button data-cmd="pageLeft" title="Sposta a sinistra">◀</button>
+          <button data-cmd="pageRight" title="Sposta a destra">▶</button>
+          <button data-cmd="delPage" title="Elimina pagina" class="danger">Elimina</button>
+        </div>
+      </div>
+    </div>
+
+    <aside id="right" class="panel">
+      <section id="palette-section">
+        <h3>Simboli <span class="hint-inline">trascina nel diagramma</span></h3>
+        <div id="palette"></div>
+      </section>
+      <section id="props-section">
+        <h3 id="props-title">Proprietà</h3>
+        <div id="props"></div>
+      </section>
+    </aside>
+  </div>
+
+  <footer id="status">
+    <span id="status-pos">x: – y: –</span>
+    <span id="status-measure"></span>
+    <span id="status-snap"></span>
+    <span id="status-hint"></span>
+  </footer>
+
+  <div id="modal" class="hidden">
+    <div class="modal-box">
+      <div id="modal-content"></div>
+    </div>
+  </div>
+  <div id="toast" class="hidden"></div>
+  <input type="file" id="file-input" accept=".origami,.json" class="hidden">
+
+  <script src="js/geometry.js"></script>
+  <script src="js/render.js"></script>
+  <script src="js/symbols.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>
