@@ -27,6 +27,12 @@ Editor per Windows per disegnare **diagrammi origami** ed esportarli in **SVG** 
   - **Spezza qui** (al nodo selezionato), **Spezza a tutti i nodi**, **Elimina nodo** (Canc).
   - Sugli archi e sulle Bézier, il nodo divide la curva in due curve.
   - Lo strumento Dividi ha l'azione **Nodi**: inserisce nodi nei punti di divisione (parti uguali, rapporto, distanza).
+- **Strumento Bisettrice** (`I`), con tre modalità:
+  - **Angolo**: punto, vertice, punto → bisettrice dal vertice;
+  - **Due linee**: due linee o lati → bisettrice dell'angolo dalla parte cliccata; se sono parallele, la piega a metà tra le due;
+  - **Due punti**: la piega che porta un punto sull'altro (asse del segmento).
+
+  La piega si prolunga fino al bordo della carta, fino alla prima linea oppure per una lunghezza fissa, e usa lo stile scelto.
 - **Stili di piega**: bordo carta, valle (tratteggio), monte (tratto-punto-punto), piega segnata, x-ray, linee guida;
   punte di freccia piena (valle), mezza (monte), aperta, vuota (apri/spingi) su qualsiasi linea o curva.
 - **Tavolozza di simboli** da trascinare nel diagramma: piega a valle/monte, piega e riapri, apri, piega dietro, ripeti,
@@ -44,7 +50,7 @@ Editor per Windows per disegnare **diagrammi origami** ed esportarli in **SVG** 
 
 | Tasto | Azione |
 |---|---|
-| V L C B R P N D K T | Seleziona, Linea, Arco, Bézier, Rettangolo, Poligono, Nodo, Dividi, Punto, Testo |
+| V L C B R P N D I K T | Seleziona, Linea, Arco, Bézier, Rettangolo, Poligono, Nodo, Dividi, Bisettrice, Punto, Testo |
 | Ctrl (tenuto) | Blocco angolo |
 | Alt (tenuto) | Disattiva aggancio |
 | Canc / Frecce | Elimina / sposta (Maiusc 5 mm, Alt 0,1 mm) |

@@ -199,6 +199,50 @@ function assert(cond, msg) { if (!cond) throw new Error('FALLITO: ' + msg); cons
   assert((await shapes()).length === before2 + 3, 'Spezza a tutti i nodi: 4 segmenti');
   await page.keyboard.press('Escape');
 
+  // 11c) BISETTRICE su una pagina nuova: quadrato 100x100 con diagonale
+  await page.click('button[data-cmd="addPage"]');
+  await page.evaluate(() => {
+    const st = OD.app.st, R = OD.R, sh = st.doc.pages[st.pageIdx].shapes;
+    sh.push({ id: 'sq', type: 'polygon', closed: true, fill: '#ffffff', style: R.makeStyle('edge'), points: [{ x: 50, y: 50 }, { x: 150, y: 50 }, { x: 150, y: 150 }, { x: 50, y: 150 }] });
+    sh.push({ id: 'dg', type: 'line', p1: { x: 50, y: 150 }, p2: { x: 150, y: 50 }, style: R.makeStyle('valley') });
+    OD.app.renderAll();
+  });
+  const bisLast = async () => (await shapes()).slice(-1)[0];
+  await page.keyboard.press('i');
+  // a) modalità Angolo: punto sulla diagonale, vertice (50,150), punto sul lato inferiore
+  await page.click('#bis-mode button[data-bis="angle"]');
+  await clickAt(150, 50); await clickAt(50, 150); await clickAt(150, 150);
+  let bl = await bisLast();
+  let bang = await page.evaluate((l) => OD.G.dispAngle(l.p1, l.p2), bl);
+  assert(bl.type === 'line' && Math.abs(bang - 22.5) < 1e-9, `bisettrice (angolo) a 22.5° (${bang.toFixed(6)})`);
+  assert(Math.abs(bl.p2.x - 150) < 1e-9, `prolungata fino al lato destro (x=${bl.p2.x.toFixed(6)})`);
+  // b) modalità Due linee: lato sinistro e diagonale -> aquilone, l'altra metà
+  await page.click('#bis-mode button[data-bis="lines"]');
+  await clickAt(50, 80); await clickAt(80, 120);
+  bl = await bisLast();
+  bang = await page.evaluate((l) => OD.G.dispAngle(l.p1, l.p2), bl);
+  assert(Math.abs(bang - 67.5) < 1e-9 && Math.abs(bl.p2.y - 50) < 1e-9, `bisettrice tra due linee a 67.5° fino al lato superiore (${bang.toFixed(6)}°)`);
+  // c) linee parallele: lato superiore e inferiore -> piega a metà orizzontale
+  await clickAt(100, 50); await clickAt(100, 150);
+  bl = await bisLast();
+  assert(Math.abs(bl.p1.y - 100) < 1e-9 && Math.abs(bl.p2.y - 100) < 1e-9 && Math.abs(Math.abs(bl.p2.x - bl.p1.x) - 100) < 1e-9, 'linee parallele: piega a metà da bordo a bordo');
+  // e) "Prima linea": la stessa piega si ferma alla prima linea incontrata
+  await page.click('#bis-ext button[data-ext="line"]');
+  await clickAt(100, 50); await clickAt(100, 150);
+  bl = await bisLast();
+  assert(Math.abs(Math.abs(bl.p2.x - bl.p1.x) - 100) > 1, 'modalità "prima linea": si ferma prima del bordo');
+  await page.click('#bis-ext button[data-ext="paper"]');
+  // d) modalità Due punti: asse tra due angoli opposti = l'altra diagonale
+  await page.click('#bis-mode button[data-bis="points"]');
+  await clickAt(50, 50); await clickAt(150, 150);
+  bl = await bisLast();
+  const ends = [bl.p1, bl.p2].map(p => `${Math.round(p.x)},${Math.round(p.y)}`).sort().join(' ');
+  assert(ends === '150,50 50,150', `asse tra due punti = diagonale da angolo ad angolo (${ends})`);
+  await page.keyboard.press('Escape');
+  await page.click('button[data-cmd="delPage"]');
+  await page.click('#modal [data-modal=ok]').catch(() => {});
+  await page.waitForTimeout(100);
+
   // 12) seconda pagina + esportazioni
   await page.click('button[data-cmd="dupPage"]');
   const nPages = await page.evaluate(() => OD.app.st.doc.pages.length);

@@ -73,7 +73,8 @@
     snapInfo: null, hoverPt: null, clipboard: null,
     newStyle: 'valley', fillMode: 'white', fillColor: '#9cc3e6', closePoly: true, textSize: 5,
     divide: { mode: 'equal', n: 2, ratio: '1/3', dist: '10', action: 'points' },
-    node: null
+    node: null,
+    bis: { mode: 'angle', extend: 'paper', len: 60 }
   };
   const page = () => st.doc.pages[st.pageIdx];
   const findShape = (id) => page().shapes.find(s => s.id === id);
@@ -429,6 +430,7 @@
     { id: 'divide', label: 'Dividi', key: 'D', icon: '<path d="M3 12 L21 12" stroke="currentColor" stroke-width="2"/><circle cx="9" cy="12" r="2.4" fill="#d0342c"/><circle cx="15" cy="12" r="2.4" fill="#d0342c"/>' },
     { id: 'point', label: 'Punto', key: 'K', icon: '<path d="M12 4 L12 20 M4 12 L20 12" stroke="currentColor" stroke-width="1.5"/><circle cx="12" cy="12" r="3" fill="#d0342c"/>' },
     { id: 'node', label: 'Nodo', key: 'N', icon: '<path d="M3 18 L12 7 L21 18" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><circle cx="12" cy="7" r="3" fill="#fff" stroke="#2f6fde" stroke-width="2"/>' },
+    { id: 'bisect', label: 'Bisettrice', key: 'I', icon: '<path d="M4 20 L21 20 M4 20 L15 5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><path d="M4 20 L21 11" stroke="#2f6fde" stroke-width="2" stroke-dasharray="3 2"/>' },
     { id: 'text', label: 'Testo', key: 'T', icon: '<text x="12" y="19" text-anchor="middle" font-size="18" font-weight="bold" fill="currentColor" font-family="Georgia, serif">T</text>' }
   ];
   const TOOL_HINTS = {
@@ -438,6 +440,7 @@
     bezier: '1) inizio  2) fine  3) primo controllo  4) secondo controllo (Invio = simmetrico). Ctrl = blocca l\'angolo delle tangenti.',
     rect: 'Trascina o clicca due angoli opposti. Ctrl = quadrato.',
     polygon: 'Clic per aggiungere vertici (Ctrl = blocco angolo). Clic sul primo punto o doppio clic/Invio per finire. Backspace = togli ultimo.',
+    bisect: 'Bisettrice: scegli la modalità nel pannello a sinistra. La nuova piega si prolunga fino al bordo della carta (o alla prima linea / lunghezza fissa). Esc = ricomincia.',
     node: 'Clic su una linea per aggiungere un nodo (si aggancia a intersezioni e punti). Poi, con Seleziona, trascina il nodo per piegare la linea o usa "Spezza qui". Doppio clic su una linea con Seleziona = nuovo nodo.',
     divide: 'Clic su una linea, arco, Bézier o lato: viene divisa secondo le opzioni. Le misure partono dall\'estremo più vicino al clic.',
     point: 'Clic per inserire un punto di riferimento (si aggancia a intersezioni, estremi, linee).',
@@ -499,6 +502,22 @@
         let o = pv({ type: 'polygon', points: pts, closed: false, style: R.makeStyle(st.closePoly ? 'edge' : st.newStyle) });
         if (d.points.length >= 3 && screenDist(worldToScreen(d.cur), worldToScreen(d.points[0])) < 10) o += `<circle cx="${d.points[0].x}" cy="${d.points[0].y}" r="${7 * px}" fill="none" stroke="#2e7d32" stroke-width="${2 * px}" pointer-events="none"/>`;
         return o + d.points.map(p => dot(p)).join('');
+      }
+      case 'bisect': {
+        let o = '';
+        for (const k of d.picks.concat(d.hover ? [d.hover] : [])) {
+          if (k.kind === 'line') o += `<line x1="${k.a.x}" y1="${k.a.y}" x2="${k.b.x}" y2="${k.b.y}" stroke="#2f6fde" stroke-opacity="0.4" stroke-width="${5 * px}" pointer-events="none"/>`;
+          else o += dot(k.p, k === d.hover ? '#93b4ee' : '#2f6fde');
+        }
+        if (st.bis.mode === 'angle' && d.picks.length >= 2) {
+          const V = d.picks[1].p;
+          for (const k of [d.picks[0]].concat(d.picks[2] ? [d.picks[2]] : d.hover ? [d.hover] : [])) o += thin(V, k.p);
+        }
+        if (d.result) {
+          o += pv({ type: 'line', p1: d.result.p1, p2: d.result.p2, style: newShapeStyle() });
+          o += dot(d.result.p1, '#2e7d32') + dot(d.result.p2, '#2e7d32');
+        }
+        return o;
       }
       case 'nodeprev': {
         let o = '';
@@ -757,7 +776,126 @@
   }
 
   // ---------- Gestione strumenti: pointer down / move / up ----------
+  // ---------- Bisettrice ----------
+  // Linea (o lato di poligono) sotto il cursore
+  function lineUnder(raw) {
+    const s = divideTargetAt(raw);
+    if (!s) return null;
+    if (s.type === 'line') return { kind: 'line', a: s.p1, b: s.p2, q: G.nearestOnSeg(raw, s.p1, s.p2).p, id: s.id };
+    if (s.type === 'polygon') {
+      const r = G.nearestOnShape(s, raw), n = s.points.length;
+      return { kind: 'line', a: s.points[r.edge], b: s.points[(r.edge + 1) % n], q: r.p, id: s.id + ':' + r.edge };
+    }
+    return { kind: 'curve' };
+  }
+  // Prolunga dal punto o lungo d fino alla prima linea incontrata (o per la lunghezza fissa)
+  function castRay(o, d) {
+    const hit = (segs) => {
+      let best = null;
+      for (const sg of segs) {
+        const h = G.raySegIntersect(o, d, sg.a, sg.b);
+        if (h && h.t > 1e-6 && (!best || h.t < best.t)) best = h;
+      }
+      return best;
+    };
+    const ext = st.bis.extend;
+    if (ext === 'paper') {
+      // solo i bordi delle forme chiuse (la carta); se non ce ne sono, la prima linea
+      const paper = new Set(page().shapes.filter(s => s.type === 'polygon' && s.closed).map(s => s.id));
+      const h = hit(getSnapData(null).segs.filter(sg => paper.has(String(sg.id).split(':')[0])));
+      if (h) return h.p;
+    }
+    if (ext === 'paper' || ext === 'line') {
+      const h = hit(getSnapData(null).segs);
+      if (h) return h.p;
+    }
+    return G.add(o, G.mul(d, Number(st.bis.len) || 60));
+  }
+  function bothWays(m, d) { return { p1: castRay(m, G.mul(d, -1)), p2: castRay(m, d) }; }
+
+  // Calcola la bisettrice dai punti/linee scelti (picks); ritorna { p1, p2, info } o null
+  function bisectCompute(picks) {
+    const mode = st.bis.mode;
+    if (mode === 'angle') {
+      if (picks.length < 3) return null;
+      const [A, V, B] = picks.map(k => k.p);
+      const u = G.sub(A, V), v = G.sub(B, V);
+      if (G.len(u) < 1e-9 || G.len(v) < 1e-9) return null;
+      const n1 = G.norm(u), n2 = G.norm(v);
+      let d = G.add(n1, n2);
+      d = G.len(d) < 1e-9 ? G.perp(n1) : G.norm(d);
+      const ang = G.deg(Math.acos(Math.max(-1, Math.min(1, G.dot(n1, n2)))));
+      return { p1: G.clone(V), p2: castRay(V, d), info: `angolo ${fmt(ang, 3)}° → ${fmt(ang / 2, 3)}°` };
+    }
+    if (mode === 'points') {
+      if (picks.length < 2) return null;
+      const [P, Q] = picks.map(k => k.p);
+      if (G.dist(P, Q) < 1e-9) return null;
+      const m = G.lerp(P, Q, 0.5), d = G.norm(G.perp(G.sub(Q, P)));
+      return Object.assign(bothWays(m, d), { info: `asse di un segmento lungo ${fmt(G.dist(P, Q), 3)} mm` });
+    }
+    // due linee
+    if (picks.length < 2) return null;
+    const [L1, L2] = picks;
+    const u1 = G.norm(G.sub(L1.b, L1.a)), u2 = G.norm(G.sub(L2.b, L2.a));
+    const den = G.cross(u1, u2);
+    if (Math.abs(den) < 1e-9) {
+      const proj = G.add(L2.a, G.mul(u2, G.dot(G.sub(L1.q, L2.a), u2)));
+      const gap = G.dist(L1.q, proj);
+      if (gap < 1e-9) return null;
+      return Object.assign(bothWays(G.lerp(L1.q, proj, 0.5), u1), { info: `linee parallele: piega a metà (distanza ${fmt(gap, 3)} mm)` });
+    }
+    const X = G.add(L1.a, G.mul(u1, G.cross(G.sub(L2.a, L1.a), u2) / den));
+    const n1 = G.dist(L1.q, X) > 1e-6 ? G.norm(G.sub(L1.q, X)) : u1;
+    const n2 = G.dist(L2.q, X) > 1e-6 ? G.norm(G.sub(L2.q, X)) : u2;
+    let d = G.add(n1, n2);
+    d = G.len(d) < 1e-9 ? G.perp(n1) : G.norm(d);
+    const ang = G.deg(Math.acos(Math.max(-1, Math.min(1, G.dot(n1, n2)))));
+    const info = `angolo ${fmt(ang, 3)}° → ${fmt(ang / 2, 3)}°`;
+    const onBoth = G.nearestOnSeg(X, L1.a, L1.b).d < 1e-6 && G.nearestOnSeg(X, L2.a, L2.b).d < 1e-6;
+    if (onBoth) return { p1: X, p2: castRay(X, d), info };
+    const c = G.lerp(L1.q, L2.q, 0.5);
+    return Object.assign(bothWays(G.add(X, G.mul(d, G.dot(G.sub(c, X), d))), d), { info: info + ' (vertice fuori dalle linee)' });
+  }
+
+  function bisectNeeded() { return st.bis.mode === 'angle' ? 3 : 2; }
+  function bisectPick(raw) {
+    if (st.bis.mode === 'lines') {
+      const l = lineUnder(raw);
+      return l && l.kind === 'line' ? l : null;
+    }
+    const r = resolvePoint(raw, null);
+    st.snapInfo = r.snap;
+    return { kind: 'pt', p: r.p };
+  }
+  function bisectMove(raw) {
+    st.snapInfo = null;
+    const d = st.drawing && st.drawing.tool === 'bisect' ? st.drawing : (st.drawing = { tool: 'bisect', picks: [] });
+    d.hover = bisectPick(raw);
+    const trial = d.hover ? d.picks.concat([d.hover]) : d.picks;
+    d.result = trial.length >= bisectNeeded() ? bisectCompute(trial.slice(0, bisectNeeded())) : null;
+    const labels = { angle: ['un punto sul primo lato', 'il vertice', 'un punto sul secondo lato'], lines: ['la prima linea', 'la seconda linea'], points: ['il primo punto', 'il secondo punto'] }[st.bis.mode];
+    setMeasure(d.result ? d.result.info + ` · L ${fmt(G.dist(d.result.p1, d.result.p2), 2)} mm` : `Scegli ${labels[d.picks.length] || ''}`);
+    renderOverlay();
+  }
+  function bisectDown(raw) {
+    const d = st.drawing && st.drawing.tool === 'bisect' ? st.drawing : (st.drawing = { tool: 'bisect', picks: [] });
+    const k = bisectPick(raw);
+    if (!k) { if (st.bis.mode === 'lines') { const l = lineUnder(raw); if (l && l.kind === 'curve') toast('La bisettrice tra due linee funziona con linee dritte e lati'); } return; }
+    if (st.bis.mode === 'lines' && d.picks.length === 1 && d.picks[0].id === k.id) return;
+    d.picks.push(k);
+    if (d.picks.length < bisectNeeded()) { bisectMove(raw); return; }
+    const res = bisectCompute(d.picks);
+    st.drawing = { tool: 'bisect', picks: [] };
+    if (!res || G.dist(res.p1, res.p2) < 1e-6) { toast('Impossibile calcolare la bisettrice con questi elementi'); renderOverlay(); return; }
+    pushHistory();
+    addShape({ type: 'line', p1: G.clone(res.p1), p2: G.clone(res.p2), style: newShapeStyle() });
+    toast('Bisettrice: ' + res.info);
+    renderCanvas(); scheduleThumbs();
+  }
+
   function toolDown(e, raw) {
+    if (st.tool === 'bisect') { bisectDown(raw); return; }
     const d = st.drawing;
     switch (st.tool) {
       case 'line': {
@@ -829,6 +967,7 @@
   }
 
   function toolMove(raw) {
+    if (st.tool === 'bisect') { bisectMove(raw); return; }
     const d = st.drawing;
     st.snapInfo = null;
     setMeasure('');
@@ -1396,8 +1535,21 @@
     const box = $('#tool-options');
     const t = st.tool;
     let h = '';
-    if (['line', 'arc', 'bezier', 'polygon'].includes(t)) {
-      h += `<h3>Stile nuove linee</h3><div class="chips">` +
+    if (t === 'bisect') {
+      const b = st.bis;
+      h += `<h3>Bisettrice</h3><div class="seg" id="bis-mode">
+        <button data-bis="angle" class="${b.mode === 'angle' ? 'on' : ''}" title="Punto, vertice, punto">Angolo</button>
+        <button data-bis="lines" class="${b.mode === 'lines' ? 'on' : ''}" title="Due linee o lati">Due linee</button>
+        <button data-bis="points" class="${b.mode === 'points' ? 'on' : ''}" title="Piega che porta un punto sull'altro">Due punti</button></div>
+        <p class="hint">${{ angle: '<b>Angolo</b>: clic su un punto del primo lato, sul vertice e su un punto del secondo lato.', lines: '<b>Due linee</b>: clic su due linee o lati della carta. Clicca dalla parte dell\'angolo da dividere. Se sono parallele si ottiene la piega a metà tra le due.', points: '<b>Due punti</b>: la piega che porta il primo punto sul secondo (asse del segmento).' }[b.mode]}</p>
+        <div class="sub">Prolunga fino a</div><div class="seg" id="bis-ext">
+        <button data-ext="paper" class="${b.extend === 'paper' ? 'on' : ''}" title="Fino al bordo della carta (forme chiuse)">Bordo carta</button>
+        <button data-ext="line" class="${b.extend === 'line' ? 'on' : ''}" title="Fino alla prima linea incontrata">Prima linea</button>
+        <button data-ext="fixed" class="${b.extend === 'fixed' ? 'on' : ''}">Fissa</button></div>
+        <label class="row">Lunghezza fissa (mm) <input type="number" id="bis-len" min="1" step="1" value="${b.len}"></label>`;
+    }
+    if (['line', 'arc', 'bezier', 'polygon', 'bisect'].includes(t)) {
+      h += `<h3${t === "bisect" ? " style=\"margin-top:10px\"" : ""}>Stile nuove linee</h3><div class="chips">` +
         STYLE_CHIPS.map(k => `<button data-style="${k}" class="${st.newStyle === k ? 'on' : ''}">${R.PRESETS[k].label}</button>`).join('') + '</div>';
       if (t === 'polygon') h += `<p class="hint">I poligoni chiusi usano lo stile "Bordo carta".</p>`;
     }
@@ -1443,6 +1595,8 @@
     else if (b.dataset.n) { st.divide.n = Number(b.dataset.n); renderToolOptions(); }
     else if (b.dataset.ratio) { st.divide.ratio = b.dataset.ratio; renderToolOptions(); }
     else if (b.dataset.action) { st.divide.action = b.dataset.action; renderToolOptions(); }
+    else if (b.dataset.ext) { st.bis.extend = b.dataset.ext; renderToolOptions(); }
+    else if (b.dataset.bis) { st.bis.mode = b.dataset.bis; st.drawing = null; renderToolOptions(); renderOverlay(); }
   });
   $('#tool-options').addEventListener('input', (e) => {
     const el = e.target;
@@ -1452,6 +1606,7 @@
     if (el.id === 'div-n') st.divide.n = parseInt(el.value, 10) || 2;
     if (el.id === 'div-ratio') st.divide.ratio = el.value;
     if (el.id === 'div-dist') st.divide.dist = el.value;
+    if (el.id === 'bis-len') st.bis.len = parseFloat(el.value) || 60;
   });
 
   function bindSettings() {
@@ -1977,7 +2132,7 @@
   }
   function showHelp() {
     const rows = [
-      ['V L C B R P N D K T', 'Strumenti: seleziona, linea, arco, Bézier, rettangolo, poligono, nodo, dividi, punto, testo'],
+      ['V L C B R P N D I K T', 'Strumenti: seleziona, linea, arco, Bézier, rettangolo, poligono, nodo, dividi, bisettrice, punto, testo'],
       ['Ctrl (tenuto)', 'Blocca l\'angolo ai multipli del passo (e agli angoli aggiuntivi). Sulle curve blocca la tangente; sul rettangolo crea un quadrato; durante lo spostamento vincola la direzione'],
       ['Alt (tenuto)', 'Disattiva l\'aggancio ai punti'],
       ['Maiusc + clic', 'Aggiungi / togli dalla selezione'],
