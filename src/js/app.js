@@ -44,7 +44,7 @@
     return {
       app: 'origami-diagrammer', version: 1, title: 'Diagramma origami',
       page: { size: 'A4', orientation: 'portrait', width: 210, height: 297 },
-      settings: { exportPoints: false, exportBackground: true, dashScale: 1, layout: { show: true, cols: 2, rows: 3, margin: 12 } },
+      settings: { exportPoints: false, exportBackground: true, dashScale: 1, layout: { show: true, cols: 2, rows: 3, margin: 12 }, unit: 'mm', refSide: 0, colorSide: '#9cc3e6', stepStart: 1 },
       pages: [newPage(1)]
     };
   }
@@ -183,15 +183,20 @@
     }
     guidesG.innerHTML = g;
 
-    contentG.innerHTML = R.pageContent(page(), { dashScale: st.doc.settings.dashScale, pointRadius: 3 * px });
+    // griglie di piega dei quadrati (guide non esportate)
+    let cg = '';
+    for (const s of page().shapes) for (const [a, b] of EXT.gridSegments ? EXT.gridSegments(s) : []) cg += `<line x1="${a.x}" y1="${a.y}" x2="${b.x}" y2="${b.y}"/>`;
+    if (cg) cg = `<g class="crease-grid" stroke="#5b8fd9" stroke-opacity="0.55" stroke-width="${px}" stroke-dasharray="${3 * px} ${2 * px}" pointer-events="none">${cg}</g>`;
+    contentG.innerHTML = R.pageContent(page(), { doc: st.doc, idPrefix: 'ed', dashScale: st.doc.settings.dashScale, pointRadius: 3 * px }) + cg;
     renderHit();
     renderOverlay();
   }
 
   function renderHit() {
     const px = 1 / st.view.zoom;
-    const rank = { polygon: 0, line: 1, arc: 1, bezier: 1, text: 2, symbol: 3, point: 4 };
-    const shapes = page().shapes.map((s, i) => [s, i]).sort((a, b) => (rank[a[0].type] - rank[b[0].type]) || (a[1] - b[1]));
+    const rank = { image: -2, frame: -1, polygon: 0, line: 1, arc: 1, bezier: 1, detail: 1, dim: 2, text: 2, symbol: 3, point: 4 };
+    const shapes = page().shapes.map((s, i) => [s, i]).sort((a, b) => ((rank[a[0].type] || 0) - (rank[b[0].type] || 0)) || (a[1] - b[1]));
+    const sw10 = fmt(10 * px, 4);
     let h = '';
     for (const [s] of shapes) {
       if (s.type === 'line' || s.type === 'arc' || s.type === 'bezier' || s.type === 'polygon') {
@@ -204,6 +209,17 @@
         h += `<g transform="${R.symbolTransform(s)}"><rect data-id="${s.id}" x="${b[0]}" y="${b[1]}" width="${b[2]}" height="${b[3]}" fill="transparent" pointer-events="all"/></g>`;
       } else if (s.type === 'point') {
         h += `<circle data-id="${s.id}" cx="${s.x}" cy="${s.y}" r="${fmt(6 * px, 4)}" fill="transparent" pointer-events="all"/>`;
+      } else if (s.type === 'frame') {
+        h += `<rect data-id="${s.id}" x="${s.p.x}" y="${s.p.y}" width="${s.w}" height="${s.h}" fill="none" stroke="transparent" stroke-width="${sw10}" pointer-events="stroke"/>`;
+      } else if (s.type === 'image') {
+        h += `<rect data-id="${s.id}" x="${s.p.x}" y="${s.p.y}" width="${s.w}" height="${s.h}" fill="transparent" pointer-events="all"/>`;
+      } else if (s.type === 'detail') {
+        h += `<circle data-id="${s.id}" cx="${s.s.x}" cy="${s.s.y}" r="${s.sr}" fill="none" stroke="transparent" stroke-width="${sw10}" pointer-events="stroke"/>`;
+        h += `<circle data-id="${s.id}" cx="${s.t.x}" cy="${s.t.y}" r="${s.tr}" fill="transparent" pointer-events="all"/>`;
+      } else if (s.type === 'dim') {
+        const b = R.shapeBBox(s);
+        if (s.kind === 'ang') h += `<rect data-id="${s.id}" x="${b.x}" y="${b.y}" width="${b.w}" height="${b.h}" fill="none" stroke="transparent" stroke-width="${sw10}" pointer-events="stroke"/>`;
+        else { const dl = dimLine(s); h += `<line data-id="${s.id}" x1="${dl.a.x}" y1="${dl.a.y}" x2="${dl.b.x}" y2="${dl.b.y}" stroke="transparent" stroke-width="${sw10}" pointer-events="stroke"/>`; }
       }
     }
     hitG.innerHTML = h;
@@ -231,6 +247,7 @@
       o += `<rect x="${b.x - m}" y="${b.y - m}" width="${b.w + 2 * m}" height="${b.h + 2 * m}" fill="none" stroke="${A}" stroke-width="${px}" stroke-dasharray="${5 * px} ${3 * px}" pointer-events="none"/>`;
     }
     o += drawingPreview(px);
+    for (const fn of EXT.overlays) o += fn(OD.X, px);
     if (st.drag && st.drag.kind === 'box') {
       const a = st.drag.start, b = st.drag.cur;
       o += `<rect x="${Math.min(a.x, b.x)}" y="${Math.min(a.y, b.y)}" width="${Math.abs(a.x - b.x)}" height="${Math.abs(a.y - b.y)}" fill="${A}" fill-opacity="0.08" stroke="${A}" stroke-width="${px}" pointer-events="none"/>`;
@@ -269,6 +286,18 @@
         });
         break;
       }
+      case 'frame': case 'image':
+        rectCorners(s).forEach((p, i) => { o += sq('k' + i, p); });
+        break;
+      case 'detail':
+        o += ci('s', s.s) + sq('sr', { x: s.s.x + s.sr, y: s.s.y }) + ci('t', s.t) + sq('tr', { x: s.t.x + s.tr, y: s.t.y });
+        break;
+      case 'dim':
+        if (s.kind === 'ang') {
+          const ua = G.norm(G.sub(s.a, s.v)), ub = G.norm(G.sub(s.b, s.v));
+          o += sq('v', s.v) + sq('a', s.a) + sq('b', s.b) + ci('r', G.add(s.v, G.mul(G.norm(G.add(ua, ub)), s.r || 10)), 'ctrl');
+        } else o += sq('p1', s.p1) + sq('p2', s.p2) + ci('off', G.lerp(dimLine(s).a, dimLine(s).b, 0.5), 'ctrl');
+        break;
       case 'symbol': {
         const c = { x: s.x, y: s.y };
         const hp = symbolHandles(s, px);
@@ -278,6 +307,11 @@
       }
     }
     return o;
+  }
+  function rectCorners(s) { return [s.p, { x: s.p.x + s.w, y: s.p.y }, { x: s.p.x + s.w, y: s.p.y + s.h }, { x: s.p.x, y: s.p.y + s.h }]; }
+  function dimLine(s) {
+    const n = G.perp(G.norm(G.sub(s.p2, s.p1))), off = s.off == null ? 8 : s.off;
+    return { a: G.add(s.p1, G.mul(n, off)), b: G.add(s.p2, G.mul(n, off)), n };
   }
   function symbolRadius(s) {
     const d = SYM.get(s.symbol); const b = d ? d.box : [-10, -10, 20, 20];
@@ -331,6 +365,7 @@
         case 'point': pts.push({ p: { x: s.x, y: s.y }, kind: 'point' }); break;
         case 'symbol': pts.push({ p: { x: s.x, y: s.y }, kind: 'point' }); break;
       }
+      if (EXT.gridSegments) EXT.gridSegments(s).forEach(([a, b], i) => { segs.push({ a, b, id: s.id + ':g' + i, guide: true }); });
     }
     // intersezioni
     const bb = segs.map(s => [Math.min(s.a.x, s.b.x), Math.min(s.a.y, s.b.y), Math.max(s.a.x, s.b.x), Math.max(s.a.y, s.b.y)]);
@@ -433,6 +468,9 @@
     { id: 'bisect', label: 'Bisettrice', key: 'I', icon: '<path d="M4 20 L21 20 M4 20 L15 5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><path d="M4 20 L21 11" stroke="#2f6fde" stroke-width="2" stroke-dasharray="3 2"/>' },
     { id: 'text', label: 'Testo', key: 'T', icon: '<text x="12" y="19" text-anchor="middle" font-size="18" font-weight="bold" fill="currentColor" font-family="Georgia, serif">T</text>' }
   ];
+  const EXT = OD.ext || { tools: [], cmds: {}, overlays: [] };
+  const extTool = (id) => EXT.tools.find(t => t.id === id);
+  for (const t of EXT.tools) TOOLS.push({ id: t.id, label: t.label, key: t.key, icon: t.icon });
   const TOOL_HINTS = {
     select: 'Clic per selezionare (Maiusc = aggiungi), trascina per spostare o per selezionare un\'area. Trascina le maniglie per modificare (Ctrl = blocco angolo).',
     line: 'Clic sul punto iniziale e clic sul punto finale (o trascina). Ctrl = blocco angolo, Alt = senza aggancio.',
@@ -446,12 +484,13 @@
     point: 'Clic per inserire un punto di riferimento (si aggancia a intersezioni, estremi, linee).',
     text: 'Clic per inserire un testo, poi scrivilo nel pannello Proprietà.'
   };
+  for (const t of EXT.tools) TOOL_HINTS[t.id] = t.hint;
 
   function setTool(id) {
     st.tool = id;
     st.node = null;
     st.drawing = null; st.snapInfo = null;
-    if (id !== 'select') { st.sel.clear(); }
+    if (id !== 'select' && !(extTool(id) && extTool(id).keepSel)) { st.sel.clear(); }
     $$('#tools button').forEach(b => b.classList.toggle('on', b.dataset.tool === id));
     svg.classList.toggle('tool-select', id === 'select');
     $('#status-hint').textContent = TOOL_HINTS[id] || '';
@@ -472,7 +511,10 @@
   }
 
   function measureText(a, b) {
-    return `L ${fmt(G.dist(a, b), 2)} mm · ${fmt(G.dispAngle(a, b), 2)}°`;
+    const L = G.dist(a, b);
+    let t = `L ${fmt(L, 2)} mm`;
+    if (st.doc.settings.unit === 'side') { const ref = R.refSide(st.doc, page()); if (ref > 0) t += ` (${R.fmtLen(st.doc, page(), L, 'side')} lato)`; }
+    return t + ` · ${fmt(G.dispAngle(a, b), 2)}°`;
   }
   function setMeasure(t) { $('#status-measure').textContent = t || ''; }
 
@@ -486,6 +528,8 @@
     const pv = (s) => `<g opacity="0.85" pointer-events="none">${R.shapeSVG(s, { dashScale: ds })}</g>`;
     const thin = (a, b) => `<line x1="${a.x}" y1="${a.y}" x2="${b.x}" y2="${b.y}" stroke="#2f6fde" stroke-width="${px}" stroke-dasharray="${3 * px} ${2 * px}" pointer-events="none"/>`;
     const dot = (p, c) => `<circle cx="${p.x}" cy="${p.y}" r="${3.5 * px}" fill="${c || '#2f6fde'}" pointer-events="none"/>`;
+    const et = extTool(d.tool);
+    if (et) return et.preview ? et.preview(OD.X, d, px, { pv, thin, dot }) : '';
     switch (d.tool) {
       case 'line': return pv({ type: 'line', p1: d.p1, p2: d.p2, style: newShapeStyle() }) + dot(d.p1);
       case 'arc':
@@ -789,7 +833,7 @@
     return { kind: 'curve' };
   }
   // Prolunga dal punto o lungo d fino alla prima linea incontrata (o per la lunghezza fissa)
-  function castRay(o, d) {
+  function castRay(o, d, extMode, fixedLen) {
     const hit = (segs) => {
       let best = null;
       for (const sg of segs) {
@@ -798,18 +842,18 @@
       }
       return best;
     };
-    const ext = st.bis.extend;
+    const ext = extMode || st.bis.extend;
     if (ext === 'paper') {
       // solo i bordi delle forme chiuse (la carta); se non ce ne sono, la prima linea
       const paper = new Set(page().shapes.filter(s => s.type === 'polygon' && s.closed).map(s => s.id));
-      const h = hit(getSnapData(null).segs.filter(sg => paper.has(String(sg.id).split(':')[0])));
+      const h = hit(getSnapData(null).segs.filter(sg => !sg.guide && paper.has(String(sg.id).split(':')[0])));
       if (h) return h.p;
     }
     if (ext === 'paper' || ext === 'line') {
-      const h = hit(getSnapData(null).segs);
+      const h = hit(getSnapData(null).segs.filter(sg => !sg.guide));
       if (h) return h.p;
     }
-    return G.add(o, G.mul(d, Number(st.bis.len) || 60));
+    return G.add(o, G.mul(d, Number(fixedLen || st.bis.len) || 60));
   }
   function bothWays(m, d) { return { p1: castRay(m, G.mul(d, -1)), p2: castRay(m, d) }; }
 
@@ -896,6 +940,8 @@
 
   function toolDown(e, raw) {
     if (st.tool === 'bisect') { bisectDown(raw); return; }
+    const et = extTool(st.tool);
+    if (et) { if (et.down) et.down(OD.X, raw, e); renderOverlay(); return; }
     const d = st.drawing;
     switch (st.tool) {
       case 'line': {
@@ -968,6 +1014,8 @@
 
   function toolMove(raw) {
     if (st.tool === 'bisect') { bisectMove(raw); return; }
+    const et = extTool(st.tool);
+    if (et) { if (et.move) et.move(OD.X, raw); else renderOverlay(); return; }
     const d = st.drawing;
     st.snapInfo = null;
     setMeasure('');
@@ -1047,6 +1095,8 @@
   }
 
   function toolUp() {
+    const et = extTool(st.tool);
+    if (et) { if (et.up) et.up(OD.X); return; }
     const d = st.drawing;
     if (!d || !d.downS) return;
     const dragged = screenDist(d.downS, st.mouse.s) > 5;
@@ -1234,6 +1284,25 @@
       const r = resolvePoint(raw, s.points[prevIdx], excl);
       s.points[i] = r.p; st.snapInfo = r.snap;
       setMeasure(measureText(s.points[prevIdx], s.points[i]));
+    } else if (s.type === 'frame' || s.type === 'image') {
+      const i = parseInt(key.slice(1), 10), oc = rectCorners(o), opp = oc[(i + 2) % 4];
+      let p = resolvePoint(raw, null, excl).p;
+      if (s.type === 'image' && !st.mouse.ctrl) { // mantiene le proporzioni (Ctrl = libere)
+        const k = Math.max(Math.abs(p.x - opp.x) / (o.w || 1), Math.abs(p.y - opp.y) / (o.h || 1));
+        p = { x: opp.x + Math.sign(oc[i].x - opp.x) * o.w * k, y: opp.y + Math.sign(oc[i].y - opp.y) * o.h * k };
+      }
+      s.p = { x: Math.min(p.x, opp.x), y: Math.min(p.y, opp.y) };
+      s.w = Math.max(1, Math.abs(p.x - opp.x)); s.h = Math.max(1, Math.abs(p.y - opp.y));
+      setMeasure(`${fmt(s.w, 2)} × ${fmt(s.h, 2)} mm`);
+    } else if (s.type === 'detail') {
+      if (key === 's' || key === 't') { const r = resolvePoint(raw, null, excl); s[key] = r.p; st.snapInfo = r.snap; }
+      else if (key === 'sr') { s.sr = Math.max(0.5, G.dist(s.s, raw)); s.tr = s.sr * (o.tr / o.sr); }
+      else s.tr = Math.max(1, G.dist(s.t, raw));
+      setMeasure(`Ingrandimento × ${fmt(s.tr / s.sr, 2)}`);
+    } else if (s.type === 'dim') {
+      if (key === 'off') { const n = G.perp(G.norm(G.sub(s.p2, s.p1))); s.off = fmt(G.dot(G.sub(raw, s.p1), n), 2); }
+      else if (key === 'r') s.r = Math.max(1, fmt(G.dist(s.v, raw), 2));
+      else { const r = resolvePoint(raw, null, excl); s[key] = r.p; st.snapInfo = r.snap; }
     } else if (s.type === 'symbol') {
       const c = { x: s.x, y: s.y };
       if (key === 'rot') {
@@ -1459,7 +1528,8 @@
       const key = k.toLowerCase();
       const map = {
         z: () => (e.shiftKey ? redo() : undo()), y: redo, s: () => (e.shiftKey ? saveProject(true) : saveProject(false)),
-        o: openProject, n: newProject, e: () => (e.shiftKey ? exportMultiDialog() : exportPage()), p: exportPdfDialog
+        o: openProject, n: newProject, e: () => (e.shiftKey ? exportMultiDialog() : exportPage()), p: exportPdfDialog,
+        i: () => runCmd('importDialog'), g: () => runCmd('exportPng')
       };
       if (map[key]) { e.preventDefault(); map[key](); return; }
       if (isTyping()) return;
@@ -1500,6 +1570,7 @@
     if (k === '+' || k === '=') { const r = svg.getBoundingClientRect(); zoomAt(1.25, r.width / 2, r.height / 2); return; }
     if (k === '-') { const r = svg.getBoundingClientRect(); zoomAt(0.8, r.width / 2, r.height / 2); return; }
     if (k === '0') { zoomFit(); return; }
+    if (k.toLowerCase() === 'm') { if (st.sel.size) runCmd('invertVM'); return; }
     const t = TOOLS.find(t => t.key.toLowerCase() === k.toLowerCase());
     if (t) setTool(t.id);
   });
@@ -1581,6 +1652,11 @@
         <button data-action="pinch" class="${dv.action === 'pinch' ? 'on' : ''}">Segni</button></div>
         <p class="hint"><b>Punti</b>: aggiunge punti di riferimento agganciabili. <b>Nodi</b>: inserisce nodi sulla linea (poi trascinali per piegarla o spezzala ai nodi). <b>Spezza</b>: divide la linea in segmenti separati. <b>Segni</b>: brevi pieghe segnate (pinch) nei punti.</p>`;
     }
+    const et = extTool(t);
+    if (et) {
+      h += et.options ? et.options(OD.X) : '';
+      if (et.styleChips) h += `<h3 style="margin-top:10px">Stile nuove linee</h3><div class="chips">` + STYLE_CHIPS.map(k => `<button data-style="${k}" class="${st.newStyle === k ? 'on' : ''}">${R.PRESETS[k].label}</button>`).join('') + '</div>';
+    }
     if (t === 'select') h += `<p class="hint">${TOOL_HINTS.select}</p>`;
     box.innerHTML = h;
     box.style.display = h ? '' : 'none';
@@ -1589,6 +1665,8 @@
   $('#tool-options').addEventListener('click', (e) => {
     const b = e.target.closest('button');
     if (!b) return;
+    const et = extTool(st.tool);
+    if (et && et.onClick) { const r = et.onClick(OD.X, b); if (r) { renderToolOptions(); renderOverlay(); return; } if (r === false) return; }
     if (b.dataset.style) { st.newStyle = b.dataset.style; renderToolOptions(); }
     else if (b.dataset.fill) { st.fillMode = b.dataset.fill; renderToolOptions(); }
     else if (b.dataset.mode) { st.divide.mode = b.dataset.mode; renderToolOptions(); }
@@ -1600,6 +1678,8 @@
   });
   $('#tool-options').addEventListener('input', (e) => {
     const el = e.target;
+    const et = extTool(st.tool);
+    if (et && et.onInput) et.onInput(OD.X, el);
     if (el.id === 'opt-fill-color') { st.fillColor = el.value; st.fillMode = 'color'; $$('#fill-seg button').forEach(b => b.classList.toggle('on', b.dataset.fill === 'color')); }
     if (el.id === 'opt-close') st.closePoly = el.checked;
     if (el.id === 'opt-text-size') st.textSize = parseFloat(el.value) || 5;
@@ -1664,7 +1744,7 @@
       box.innerHTML = docProps();
       return;
     }
-    const TYPE_NAMES = { line: 'Linea', arc: 'Arco', bezier: 'Curva di Bézier', polygon: 'Poligono', text: 'Testo', symbol: 'Simbolo', point: 'Punto' };
+    const TYPE_NAMES = { line: 'Linea', arc: 'Arco', bezier: 'Curva di Bézier', polygon: 'Poligono', text: 'Testo', symbol: 'Simbolo', point: 'Punto', dim: 'Quota', frame: 'Riquadro del passo', image: 'Immagine', detail: 'Dettaglio' };
     $('#props-title').textContent = sel.length === 1 ? (sel[0].type === 'symbol' ? 'Simbolo: ' + ((SYM.get(sel[0].symbol) || {}).name || '') : (sel[0].type === 'polygon' && !sel[0].closed ? 'Linea con nodi' : TYPE_NAMES[sel[0].type])) : `${sel.length} oggetti selezionati`;
     let h = `<div class="btn-row">
       <button data-cmd="duplicate" title="Ctrl+D">Duplica</button>
@@ -1680,6 +1760,8 @@
     h += '<!--NODE-->';
     const withStyle = sel.filter(s => s.style);
     if (withStyle.length === sel.length) h += styleControls(sel);
+    if (withStyle.length) h += `<div class="btn-row"><button data-cmd="invertVM" title="Scambia valle e monte (M)">⇄ Valle ↔ Monte</button></div>`;
+    if (sel.some(s => s.type === 'polygon' && s.closed && s.fill && s.fill !== 'none')) h += `<div class="btn-row"><button data-cmd="invertSide" title="Scambia lato bianco e lato colorato">◐ Bianco ↔ Colorato</button></div>`;
     if (sel.length === 1) {
       const s = sel[0];
       if (s.type === 'line') {
@@ -1701,8 +1783,16 @@
         h += `<div class="sub">${s.closed ? 'Carta' : 'Nodi'}</div>`;
         h += `<label class="check"><input type="checkbox" data-k="closed" data-rerender="1" ${s.closed ? 'checked' : ''}> Forma chiusa</label>`;
         if (s.closed) {
-          h += row('Riempimento', `<select data-k="_fill" data-rerender="1">${opt('none', 'Nessuno', fm)}${opt('white', 'Bianco', fm)}${opt('color', 'Colore', fm)}</select>`);
+          const fm2 = s.fill === 'hatch' ? 'hatch' : fm;
+          h += row('Riempimento', `<select data-k="_fill" data-rerender="1">${opt('none', 'Nessuno', fm2)}${opt('white', 'Bianco', fm2)}${opt('color', 'Colore', fm2)}${opt('hatch', 'Retinato (lato colorato)', fm2)}</select>`);
           if (fm === 'color') h += row('Colore', `<input type="color" data-k="fill" value="${s.fill}">`);
+        }
+        if (s.closed && s.points.length === 4) {
+          const gr = s.grid || {};
+          h += `<div class="sub">Griglia di piega (guida agganciabile)</div>`;
+          h += row('Divisioni n×n', `<select data-k="_gridN">${[0, 2, 3, 4, 5, 6, 7, 8, 10, 12, 16, 24, 32].map(n => opt(String(n), n ? n + '×' + n : 'Nessuna', String(gr.n || 0))).join('')}</select>`);
+          h += `<label class="check"><input type="checkbox" data-k="_gridDiag" ${gr.diag ? 'checked' : ''}> Diagonali delle celle (box pleating)</label>`;
+          h += `<label class="check"><input type="checkbox" data-k="_gridRays" ${gr.rays ? 'checked' : ''}> Raggi a 22,5° da angoli e punti medi</label>`;
         }
         let tot = 0; const pl = G.shapePolyline(s); for (let i = 0; i < pl.length - 1; i++) tot += G.dist(pl[i], pl[i + 1]);
         h += `<p class="hint">${s.points.length} nodi · lunghezza ${fmt(tot, 2)} mm. Trascina un nodo per piegare la linea; clic su un nodo per selezionarlo. Doppio clic sulla linea = nuovo nodo.</p>`;
@@ -1741,6 +1831,41 @@
           else h += row(p.label, numIn('params.' + p.key, v == null ? p.default : v, 1, `min="${p.min}" max="${p.max}"`));
         }
         h += xy('Posizione', '_pos', { x: s.x, y: s.y });
+      } else if (s.type === 'dim') {
+        const col = s.color || '#333333';
+        h += `<div class="sub">${s.kind === 'ang' ? 'Quota angolare' : 'Quota lineare'}</div>`;
+        h += row('Testo (vuoto = misura)', `<input type="text" data-k="text" value="${esc(s.text || '')}">`);
+        if (s.kind !== 'ang') h += row('Distanza dalla linea', numIn('off', s.off == null ? 8 : s.off, 1));
+        else h += row('Raggio arco (mm)', numIn('r', s.r || 10, 1, 'min="1"'));
+        h += row('Dimensione testo', numIn('size', s.size || 3, 0.5, 'min="1"'));
+        h += row('Colore', `<input type="color" data-k="color" value="${col}">`);
+        h += row('Spessore (mm)', numIn('width', s.width || 0.2, 0.05, 'min="0.01"'));
+        h += `<p class="hint">${s.kind === 'ang' ? 'Angolo' : 'Misura'}: ${s.kind === 'ang' ? fmt(G.deg(Math.acos(Math.max(-1, Math.min(1, G.dot(G.norm(G.sub(s.a, s.v)), G.norm(G.sub(s.b, s.v))))))), 3) + '°' : esc(EXT.measureLabel ? EXT.measureLabel(G.dist(s.p1, s.p2)) : fmt(G.dist(s.p1, s.p2), 3) + ' mm')}. Le unità (mm o frazioni del lato) si scelgono nelle proprietà del documento.</p>`;
+      } else if (s.type === 'frame') {
+        const num = R.frameNumbers(st.doc)[s.id];
+        h += `<div class="sub">Passo ${num != null ? num : '(non numerato)'}</div>`;
+        h += row('Didascalia', `<input type="text" data-k="label" value="${esc(s.label || '')}">`);
+        h += `<label class="check"><input type="checkbox" data-k="numbered" data-rerender="1" ${s.numbered !== false ? 'checked' : ''}> Numerato</label>`;
+        h += `<label class="check"><input type="checkbox" data-k="border" ${s.border !== false ? 'checked' : ''}> Bordo visibile</label>`;
+        h += `<label class="check"><input type="checkbox" data-k="clip" ${s.clip !== false ? 'checked' : ''}> Ritaglia il contenuto al riquadro</label>`;
+        h += row('Dimensione numero', numIn('numSize', s.numSize || 6, 0.5, 'min="1"'));
+        h += row('Raggio angoli', numIn('radius', s.radius || 0, 0.5, 'min="0"'));
+        h += row('Spessore (mm)', numIn('width', s.width || 0.3, 0.05, 'min="0.01"'));
+        h += xy('Posizione', 'p', s.p);
+        h += `<div class="xy"><span>L</span>${numIn('w', s.w, 1, 'min="1"')}<span>A</span>${numIn('h', s.h, 1, 'min="1"')}</div>`;
+        h += `<div class="btn-row"><button data-cmd="copyToNextFrame" title="Copia il contenuto nel riquadro con il numero successivo">Copia nel passo successivo →</button></div>`;
+        h += `<p class="hint">La numerazione è automatica. Numero iniziale: proprietà del documento.</p>`;
+      } else if (s.type === 'image') {
+        h += row('Opacità', numIn('opacity', s.opacity == null ? 1 : s.opacity, 0.1, 'min="0.05" max="1"'));
+        h += xy('Posizione', 'p', s.p);
+        h += `<div class="xy"><span>L</span>${numIn('w', s.w, 1, 'min="1"')}<span>A</span>${numIn('h', s.h, 1, 'min="1"')}</div>`;
+        h += `<p class="hint">Trascina gli angoli per ridimensionare (Ctrl = proporzioni libere). Usa "Sfondo" per metterla dietro al disegno.</p>`;
+      } else if (s.type === 'detail') {
+        h += row('Ingrandimento ×', numIn('_zoom', s.tr / s.sr, 0.25, 'min="1"'));
+        h += row('Raggio zona (mm)', numIn('sr', s.sr, 0.5, 'min="0.5"'));
+        h += row('Colore', `<input type="color" data-k="color" value="${s.color || '#000000'}">`);
+        h += row('Spessore (mm)', numIn('width', s.width || 0.35, 0.05, 'min="0.01"'));
+        h += xy('Zona', 's', s.s) + xy('Ingrandimento', 't', s.t);
       } else if (s.type === 'point') {
         h += xy('Posizione', '_pos', { x: s.x, y: s.y });
         h += `<p class="hint">I punti di riferimento sono visibili in rosso nell'editor; nell'SVG vengono esportati solo se attivato nelle impostazioni del documento.</p>`;
@@ -1767,6 +1892,15 @@
       <label class="check"><input type="checkbox" data-k="doc.exportPoints" ${d.settings.exportPoints ? 'checked' : ''}> Esporta i punti di riferimento</label>
       <label class="check"><input type="checkbox" data-k="doc.exportBackground" ${d.settings.exportBackground !== false ? 'checked' : ''}> Sfondo bianco nella pagina</label>
       ${row('Scala tratteggi', numIn('doc.dashScale', d.settings.dashScale || 1, 0.1, 'min="0.1"'))}
+      <div class="sub">Misure e passi</div>
+      ${row('Unità delle quote', `<select data-k="doc.unit">${opt('mm', 'Millimetri', d.settings.unit || 'mm')}${opt('side', 'Frazioni del lato (lato = 1)', d.settings.unit || 'mm')}</select>`)}
+      ${row('Lato carta (mm, 0 = auto)', numIn('doc.refSide', d.settings.refSide || 0, 1, 'min="0"'))}
+      <p class="hint">Con 0 il lato di riferimento è il primo lato del primo quadrato/quadrilatero della pagina${R.refSide(d, page()) ? ` (ora ${fmt(R.refSide(d, page()), 2)} mm)` : ''}.</p>
+      ${row('Primo numero dei passi', numIn('doc.stepStart', d.settings.stepStart || 1, 1, 'min="0"'))}
+      ${row('Colore lato colorato', `<input type="color" data-k="doc.colorSide" value="${d.settings.colorSide || '#9cc3e6'}">`)}
+      <div class="btn-row"><button data-cmd="framesFromLayout" title="Crea un riquadro numerato per ogni cella della griglia dei passi">Riquadri dalla griglia</button></div>
+      <div class="sub">Crease pattern</div>
+      <div class="btn-row"><button data-cmd="cpCheck" class="${st.cpCheck ? 'on' : ''}" title="Verifica Maekawa e Kawasaki ai vertici interni">${st.cpCheck ? '✓ Verifica attiva' : 'Verifica piegabilità'}</button></div>
       <p class="hint">Nessun oggetto selezionato. Seleziona un oggetto per modificarne le proprietà.</p>`;
   }
 
@@ -1805,7 +1939,16 @@
     if (k === '_length' && s.type === 'line') { if (v <= 0) return; s.p2 = G.add(s.p1, G.mul(G.dirFromDisp(G.dispAngle(s.p1, s.p2)), v)); return; }
     if (k === '_angle' && s.type === 'line') { const L = G.dist(s.p1, s.p2); s.p2 = G.add(s.p1, G.mul(G.dirFromDisp(v), L)); return; }
     if (k === '_span' && s.type === 'arc') { const sp = Math.max(-359, Math.min(359, v)); s.bulge = G.bulgeForSpan(G.rad(sp)); return; }
-    if (k === '_fill' && s.type === 'polygon') { s.fill = v === 'none' ? 'none' : v === 'white' ? '#ffffff' : (s.fill && s.fill !== 'none' && s.fill.toLowerCase() !== '#ffffff' ? s.fill : st.fillColor); return; }
+    if (k === '_fill' && s.type === 'polygon') { s.fill = v === 'none' ? 'none' : v === 'white' ? '#ffffff' : v === 'hatch' ? 'hatch' : (s.fill && s.fill !== 'none' && s.fill !== 'hatch' && s.fill.toLowerCase() !== '#ffffff' ? s.fill : st.fillColor); return; }
+    if (k === '_gridN' || k === '_gridDiag' || k === '_gridRays') {
+      if (s.type !== 'polygon') return;
+      s.grid = Object.assign({ n: 0, diag: false, rays: false }, s.grid || {});
+      if (k === '_gridN') s.grid.n = parseInt(v, 10) || 0; else if (k === '_gridDiag') s.grid.diag = !!v; else s.grid.rays = !!v;
+      if (!s.grid.n && !s.grid.rays) delete s.grid;
+      return;
+    }
+    if (k === '_zoom' && s.type === 'detail') { if (v >= 1) s.tr = s.sr * v; return; }
+    if (k === 'sr' && s.type === 'detail') { if (v > 0) { const z = s.tr / s.sr; s.sr = v; s.tr = v * z; } return; }
     if (k.startsWith('_node.') || k === '_nodeAngle') {
       const nd = getNode(); if (!nd || nd.s !== s) return;
       if (k === '_node.x') s.points[nd.i].x = v;
@@ -1847,6 +1990,8 @@
       case 'width': case 'height': if (v >= 10) { d.page[k] = v; d.page.size = 'Custom'; } break;
       case 'layout.show': case 'layout.cols': case 'layout.rows': case 'layout.margin': setPath(d.settings, k, v); break;
       case 'exportPoints': case 'exportBackground': case 'dashScale': d.settings[k] = v; break;
+      case 'unit': case 'colorSide': d.settings[k] = v; break;
+      case 'refSide': case 'stepStart': if (v >= 0) d.settings[k] = v; break;
     }
     markDirty();
     renderCanvas(); scheduleThumbs();
@@ -1923,10 +2068,10 @@
   function renderPages() {
     const { width: W, height: H } = st.doc.page;
     const tw = 54, th = Math.round(tw * H / W);
-    const o = { exportMode: true, exportPoints: false, dashScale: st.doc.settings.dashScale };
+    const o = { doc: st.doc, exportMode: true, exportPoints: false, dashScale: st.doc.settings.dashScale };
     $('#pages-list').innerHTML = st.doc.pages.map((p, i) =>
       `<div class="page-thumb ${i === st.pageIdx ? 'on' : ''}" data-page="${i}" title="${esc(p.name)}">
-        <svg width="${tw}" height="${th}" viewBox="0 0 ${W} ${H}">${R.pageContent(p, o)}</svg>${i + 1}. ${esc(p.name.length > 12 ? p.name.slice(0, 11) + '…' : p.name)}</div>`).join('');
+        <svg width="${tw}" height="${th}" viewBox="0 0 ${W} ${H}">${R.pageContent(p, Object.assign({ idPrefix: 'th' + i }, o))}</svg>${i + 1}. ${esc(p.name.length > 12 ? p.name.slice(0, 11) + '…' : p.name)}</div>`).join('');
     $('#pages-list .page-thumb.on') && $('#pages-list .page-thumb.on').scrollIntoView({ block: 'nearest', inline: 'nearest' });
   }
   let thumbTimer = null;
@@ -2133,6 +2278,9 @@
   function showHelp() {
     const rows = [
       ['V L C B R P N D I K T', 'Strumenti: seleziona, linea, arco, Bézier, rettangolo, poligono, nodo, dividi, bisettrice, punto, testo'],
+      ['Q G O X F S Z', 'Misura, costruisci (assiomi), piega di coniglio, taglia/estendi, piega il lembo, riquadro del passo, dettaglio'],
+      ['M', 'Inverte valle ↔ monte nella selezione'],
+      ['Ctrl+I / Ctrl+G', 'Importa immagine o SVG / esporta PNG'],
       ['Ctrl (tenuto)', 'Blocca l\'angolo ai multipli del passo (e agli angoli aggiuntivi). Sulle curve blocca la tangente; sul rettangolo crea un quadrato; durante lo spostamento vincola la direzione'],
       ['Alt (tenuto)', 'Disattiva l\'aggancio ai punti'],
       ['Maiusc + clic', 'Aggiungi / togli dalla selezione'],
@@ -2186,6 +2334,7 @@
       invalidate(); renderAll();
     }
   };
+  Object.assign(CMDS, EXT.cmds, { importDialog: () => EXT.cmds.importDialog(), exportPng: () => EXT.cmds.exportPng() });
   function runCmd(name) { if (CMDS[name]) CMDS[name](); }
   $('#toolbar').addEventListener('click', (e) => { const b = e.target.closest('button[data-cmd]'); if (b) runCmd(b.dataset.cmd); });
   $('#pages-bar').addEventListener('click', (e) => { const b = e.target.closest('button[data-cmd]'); if (b) runCmd(b.dataset.cmd); });
@@ -2193,6 +2342,14 @@
   // ------------------------------------------------------------------
   // Avvio
   // ------------------------------------------------------------------
+  // API interna per gli strumenti aggiuntivi (tools-ext.js)
+  OD.X = {
+    st, settings, G, R, native, page, findShape, selectedShapes, resolvePoint, findSnap, getSnapData, invalidate, pushHistory, addShape, replaceShape,
+    renderCanvas, renderOverlay, renderProps, renderAll, renderToolOptions, scheduleThumbs, toast, setMeasure, newShapeStyle, angleCands,
+    uid, clone, fmt, esc, divideTargetAt, lineUnder, castRay, bothWays, worldToScreen, screenDist, setTool, markDirty, runCmd, gotoPage,
+    openModal, closeModal, baseName, safeName
+  };
+
   buildTools();
   buildPalette();
   bindSettings();
@@ -2207,5 +2364,5 @@
   if (!native) window.addEventListener('beforeunload', (e) => { if (st.dirty) { e.preventDefault(); e.returnValue = ''; } });
 
   // Interfaccia minima per test automatici e debug
-  window.OD.app = { st, settings, setTool, renderAll, exportPage: () => R.exportPage(st.doc, page()), exportMulti: (m) => R.exportMulti(st.doc, m), pdfHtml: (all) => R.pdfHtml(st.doc, all === false ? [page()] : st.doc.pages), loadFromText, zoomFit };
+  window.OD.app = { st, settings, setTool, renderAll, exportPage: () => R.exportPage(st.doc, page()), exportMulti: (m) => R.exportMulti(st.doc, m), pdfHtml: (all) => R.pdfHtml(st.doc, all === false ? [page()] : st.doc.pages), loadFromText, zoomFit, runCmd, ext: EXT };
 })();

@@ -276,6 +276,180 @@ function assert(cond, msg) { if (!cond) throw new Error('FALLITO: ' + msg); cons
   const json2 = await page.evaluate(() => JSON.stringify(OD.app.st.doc));
   assert(json === json2, 'progetto ricaricato identico');
 
+  {
+  // 14) NUOVE FUNZIONI su una pagina nuova con un quadrato 100x100 in (20,20)
+  const freshPage = async (extra) => {
+    await page.evaluate((extra) => {
+      const X = OD.X;
+      X.runCmd('addPage');
+      const pg = X.page();
+      pg.shapes.push({ id: X.uid(), type: 'polygon', closed: true, fill: '#ffffff', style: OD.R.makeStyle('edge'), points: [{ x: 20, y: 20 }, { x: 120, y: 20 }, { x: 120, y: 120 }, { x: 20, y: 120 }] });
+      for (const s of extra || []) { s.id = X.uid(); pg.shapes.push(s); }
+      X.st.sel.clear(); X.invalidate(); X.renderAll(); OD.app.zoomFit();
+    }, extra || []);
+    await page.keyboard.press('Escape'); await page.keyboard.press('Escape');
+  };
+  const lineAt = (x1, y1, x2, y2, preset) => ({ type: 'line', p1: { x: x1, y: y1 }, p2: { x: x2, y: y2 }, style: { preset: preset || 'valley' } });
+  const fixStyles = () => page.evaluate(() => { for (const s of OD.X.page().shapes) if (s.style && !s.style.width) s.style = OD.R.makeStyle(s.style.preset); OD.X.invalidate(); OD.X.renderAll(); });
+  const status = () => page.textContent('#status-measure');
+  const approx = (a, b, e) => Math.abs(a - b) < (e || 1e-6);
+
+  // a) Misura distanza e frazioni del lato
+  await freshPage();
+  await page.keyboard.press('q');
+  await clickAt(20, 20); await clickAt(120, 120);
+  let txt = await status();
+  assert(/141[.,]42/.test(txt) && /√2/.test(txt), `misura diagonale = √2 lato (${txt})`);
+  await page.click('#tool-options button[data-mmode="angle"]');
+  await clickAt(120, 20); await clickAt(20, 20); await clickAt(120, 120);
+  txt = await status();
+  assert(/Angolo 45°/.test(txt), `misura angolo 45° (${txt})`);
+  await page.click('#tool-options button[data-mmode="dist"]');
+  await page.check('#tool-options input[data-opt="mdim"]');
+  await clickAt(20, 120); await clickAt(120, 120);
+  s = await shapes();
+  const dim = s.find(o => o.type === 'dim');
+  assert(dim && dim.kind === 'lin', 'quota lineare creata');
+  const dimLabel = await page.evaluate(() => { const d = OD.X.st.doc; d.settings.unit = 'side'; return OD.R.fmtLen(d, OD.X.page(), 100); });
+  assert(dimLabel === '1', `quota in frazioni del lato (${dimLabel})`);
+  await page.evaluate(() => { OD.X.st.doc.settings.unit = 'mm'; });
+  await page.uncheck('#tool-options input[data-opt="mdim"]');
+
+  // b) Costruzioni (assiomi)
+  await freshPage();
+  await page.keyboard.press('g');
+  await page.selectOption('#tool-options select[data-opt="axmode"]', 'a2');
+  await clickAt(20, 20); await clickAt(120, 120);
+  s = await shapes();
+  let c = s[s.length - 1];
+  const okA2 = c.type === 'line' && [c.p1, c.p2].every(p => approx(p.x + p.y, 140, 1e-6)) && approx(G2(c), 141.4213562, 1e-4);
+  function G2(l) { return Math.hypot(l.p2.x - l.p1.x, l.p2.y - l.p1.y); }
+  assert(okA2, 'assioma 2: punto su punto = altra diagonale da bordo a bordo');
+  await page.selectOption('#tool-options select[data-opt="axmode"]', 'a4');
+  await clickAt(70, 20); await clickAt(45, 60);
+  s = await shapes(); c = s[s.length - 1];
+  assert(approx(c.p1.x, 45, 0.05) && approx(c.p2.x, c.p1.x) && approx(Math.abs(c.p1.y - c.p2.y), 100), 'assioma 4: perpendicolare per un punto');
+  await page.selectOption('#tool-options select[data-opt="axmode"]', 'a3');
+  await clickAt(20, 70); await clickAt(70, 20);
+  const nBefore = (await shapes()).length;
+  await clickAt(90, 90); // due soluzioni: scegli la diagonale principale
+  s = await shapes(); c = s[s.length - 1];
+  assert(s.length === nBefore + 1 && approx(Math.abs(c.p1.x - c.p2.x), 100) && approx(c.p1.x - c.p2.x, c.p1.y - c.p2.y), 'assioma 3: linea su linea, scelta tra due soluzioni');
+  await page.selectOption('#tool-options select[data-opt="axmode"]', 'par');
+  await page.fill('#tool-options input[data-opt="pdist"]', '25');
+  await clickAt(70, 20); await clickAt(60, 60);
+  s = await shapes(); c = s[s.length - 1];
+  assert(approx(c.p1.y, 45) && approx(c.p2.y, 45), 'parallela a 25 mm dal lato superiore');
+  const a6 = await page.evaluate(() => {
+    const G = OD.G, L1 = G.lineThrough({ x: 0, y: 0 }, { x: 1, y: 0 }), L2 = G.lineThrough({ x: 0, y: 0 }, { x: 0, y: 1 });
+    const P1 = { x: 30, y: 40 }, P2 = { x: 70, y: 20 };
+    return G.axioms.a6(P1, L1, P2, L2).map(F => [G.distToLine(L1, G.reflect(F, P1)), G.distToLine(L2, G.reflect(F, P2))]);
+  });
+  assert(a6.length >= 1 && a6.every(([e1, e2]) => e1 < 1e-6 && e2 < 1e-6), `assioma 6: ${a6.length} soluzioni verificate`);
+
+  // c) Piega di coniglio sul triangolo (20,20)-(120,20)-(120,120)
+  await freshPage();
+  await page.keyboard.press('o');
+  await clickAt(20, 20); await clickAt(120, 20); await clickAt(120, 120);
+  await clickAt(70, 22); // lato superiore
+  s = await shapes();
+  const vals = s.filter(o => o.type === 'line' && o.style.dash === 'valley'), mts = s.filter(o => o.type === 'line' && o.style.dash !== 'valley');
+  const I = vals[0] && vals[0].p2;
+  assert(vals.length === 3 && mts.length === 1 && vals.every(v => approx(v.p2.x, I.x) && approx(v.p2.y, I.y)), 'coniglio: 3 valli all\'incentro + 1 monte');
+  assert(approx(mts[0].p2.y, 20) && approx(mts[0].p2.x, I.x), 'coniglio: monte perpendicolare al lato scelto');
+
+  // d) Taglia / Estendi
+  await freshPage([lineAt(0, 70, 140, 70), lineAt(50, 50, 60, 50)]);
+  await fixStyles();
+  await page.keyboard.press('x');
+  await clickAt(10, 70);
+  s = await shapes();
+  assert(!s.some(o => o.type === 'line' && approx(o.p1.x, 0)) && s.some(o => o.type === 'line' && approx(o.p1.x, 20) && approx(o.p2.x, 140)), 'taglia: tratto esterno rimosso fino all\'intersezione');
+  await page.click('#tool-options button[data-tmode="extend"]');
+  await clickAt(59, 50);
+  s = await shapes();
+  assert(s.some(o => o.type === 'line' && approx(o.p1.x, 50) && approx(o.p2.x, 120) && approx(o.p2.y, 50)), 'estendi: linea allungata fino al bordo');
+
+  // e) Piega il lembo lungo la diagonale
+  await freshPage([lineAt(20, 120, 120, 20)]);
+  await fixStyles();
+  await page.keyboard.press('f');
+  await clickAt(70, 70); await clickAt(40, 40);
+  s = await shapes();
+  const polys = s.filter(o => o.type === 'polygon');
+  assert(polys.length === 2 && polys.every(o => o.points.length === 3), 'lembo: carta tagliata in due triangoli');
+  const movedP = polys.find(o => o.fill !== '#ffffff');
+  assert(movedP && movedP.points.every(p => p.x + p.y >= 140 - 1e-6), 'lembo ribaltato sull\'altra metà con il lato colorato');
+
+  // f) Riquadri, numerazione, copia nel passo successivo, dettaglio
+  await freshPage();
+  await page.evaluate(() => { OD.X.page().shapes = []; OD.X.runCmd('framesFromLayout'); });
+  s = await shapes();
+  const frames = s.filter(o => o.type === 'frame');
+  assert(frames.length === 6, 'riquadri creati dalla griglia (2×3)');
+  const nums = await page.evaluate(() => { const n = OD.R.frameNumbers(OD.X.st.doc); return OD.X.page().shapes.filter(s => s.type === 'frame').map(s => n[s.id]); });
+  assert(JSON.stringify(nums) === '[1,2,3,4,5,6]', `numerazione automatica ${nums}`);
+  const f1 = frames[0];
+  await page.evaluate(([f]) => {
+    const X = OD.X; X.addShape({ type: 'line', p1: { x: f.p.x + 5, y: f.p.y + 10 }, p2: { x: f.p.x + 40, y: f.p.y + 50 }, style: OD.R.makeStyle('valley') });
+    X.st.sel = new Set([f.id]); X.runCmd('copyToNextFrame');
+  }, [f1]);
+  s = await shapes();
+  const f2 = frames[1];
+  assert(s.filter(o => o.type === 'line').length === 2 && s.some(o => o.type === 'line' && approx(o.p1.x, f2.p.x + 5) && approx(o.p1.y, f2.p.y + 10)), 'contenuto copiato nel passo 2');
+  let svgOut = await page.evaluate(() => OD.app.exportPage());
+  assert(/clip-path="url\(#p\d+-clip-/.test(svgOut) && />1<\/text>/.test(svgOut), 'export: riquadri numerati con ritaglio');
+  await page.keyboard.press('Escape'); await page.keyboard.press('Escape');
+  await page.keyboard.press('z');
+  await clickAt(60, 150); await clickAt(65, 150); await clickAt(150, 250);
+  s = await shapes();
+  const det = s.find(o => o.type === 'detail');
+  assert(det && approx(det.sr, 5, 0.05) && approx(det.tr, 12.5, 0.2), 'dettaglio ingrandito ×2,5');
+  svgOut = await page.evaluate(() => OD.app.exportPage());
+  assert(/-det-/.test(svgOut), 'export: dettaglio con ritaglio circolare');
+
+  // g) Griglia di piega agganciabile, verifica di piegabilità, inverti valle/monte, lato colorato
+  await freshPage([lineAt(20, 20, 120, 120, 'valley'), lineAt(120, 20, 70, 70, 'valley'), lineAt(70, 70, 20, 120, 'mountain')]);
+  await fixStyles();
+  const cp = await page.evaluate(() => OD.app.ext.cpCheck(OD.X.page()));
+  assert(cp.length === 1 && cp[0].ok, 'centro con 3 valli e 1 monte a 90°: piegabile');
+  await page.evaluate(() => { const sh = OD.X.page().shapes; sh[sh.length - 1].style = OD.R.makeStyle('valley'); });
+  const cp2 = await page.evaluate(() => OD.app.ext.cpCheck(OD.X.page()));
+  assert(cp2.length === 1 && !cp2[0].ok && /Maekawa/.test(cp2[0].msg), 'Maekawa non rispettato segnalato');
+  await page.evaluate(() => { const sq = OD.X.page().shapes[0]; sq.grid = { n: 4, diag: false, rays: true }; OD.X.invalidate(); OD.X.renderAll(); });
+  const gridInfo = await page.evaluate(() => { const d = OD.X.getSnapData(null); return { guides: d.segs.filter(s => s.guide).length, hasInt: d.pts.some(p => p.kind === 'int' && Math.abs(p.p.x - 45) < 1e-6 && Math.abs(p.p.y - 45) < 1e-6) }; });
+  assert(gridInfo.guides > 6 && gridInfo.hasInt, `griglia 4×4 + raggi 22,5° agganciabile (${gridInfo.guides} guide)`);
+  await page.evaluate(() => { const sh = OD.X.page().shapes; OD.X.setTool('select'); OD.X.st.sel = new Set([sh[1].id, sh[3].id]); OD.X.renderAll(); });
+  await page.keyboard.press('m');
+  const dashes = await page.evaluate(() => { const sh = OD.X.page().shapes; return [sh[1].style.dash, sh[3].style.dash]; });
+  assert(dashes.every(d => /mountain/.test(d)), 'M inverte valle ↔ monte sulla selezione');
+  await page.evaluate(() => { const sq = OD.X.page().shapes[0]; OD.X.st.sel = new Set([sq.id]); OD.X.runCmd('invertSide'); });
+  const fill = await page.evaluate(() => OD.X.page().shapes[0].fill);
+  assert(fill === '#9cc3e6', 'lato bianco → colorato');
+  await page.evaluate(() => { OD.X.page().shapes[0].fill = 'hatch'; });
+  svgOut = await page.evaluate(() => OD.app.exportPage());
+  assert(/<pattern id="p\d+-hatch"/.test(svgOut) && !/crease-grid/.test(svgOut), 'retinatura esportata, griglia guida non esportata');
+
+  // h) Importazione SVG e immagini, esportazione PNG
+  await freshPage();
+  const nImp = await page.evaluate(() => OD.app.ext.importSvgText('<svg xmlns="http://www.w3.org/2000/svg" width="100mm" height="100mm" viewBox="0 0 100 100"><g transform="translate(10 0)"><path d="M0 0 L50 50" stroke="#ff0000" fill="none"/></g><line x1="0" y1="100" x2="100" y2="0" stroke="blue"/><rect x="0" y="0" width="100" height="100" fill="white" stroke="black"/><script>window.bad=1</script></svg>'));
+  s = await shapes();
+  const imp = s.slice(-3);
+  assert(nImp === 3 && imp[0].style.dash.startsWith('mountain') && approx(imp[0].p1.x, 10) && imp[1].style.dash === 'valley' && imp[2].closed, 'SVG importato: rosso = monte, blu = valle, trasformazioni applicate');
+  const png1 = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAIAAAABCAYAAAD0In+KAAAAEUlEQVR42mP8z8Dwn4GBgQEAJgICAQ2gMvIAAAAASUVORK5CYII=';
+  await page.evaluate((u) => OD.app.ext.importImageData(u), png1);
+  s = await shapes();
+  const img = s.find(o => o.type === 'image');
+  assert(img && approx(img.w / img.h, 2, 1e-6), 'immagine importata con le proporzioni');
+  const pngB64 = await page.evaluate(() => OD.app.ext.pagePng(OD.X.st.pageIdx, 96));
+  const pngBuf = Buffer.from(pngB64, 'base64');
+  fs.writeFileSync(path.join(outDir, 'export.png'), pngBuf);
+  assert(pngBuf.slice(1, 4).toString() === 'PNG' && pngBuf.readUInt32BE(16) === Math.round(210 / 25.4 * 96), 'PNG esportato a 96 dpi');
+  await page.click('button[data-cmd="exportPng"]');
+  assert(await page.isVisible('#png-dpi'), 'finestra Esporta PNG aperta');
+  await page.click('#modal [data-modal=cancel]');
+
+  }
   await page.evaluate(() => { OD.app.st.pageIdx = 0; OD.app.renderAll(); OD.app.zoomFit(); });
   await page.keyboard.press('Escape');
   await page.screenshot({ path: path.join(outDir, 'screenshot.png') });

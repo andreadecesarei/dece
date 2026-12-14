@@ -91,7 +91,8 @@ ipcMain.handle('save-files-to-folder', async (_e, { files }) => {
   if (r.canceled || !r.filePaths.length) return null;
   const dir = r.filePaths[0];
   for (const f of files) {
-    await fs.promises.writeFile(path.join(dir, f.name), f.content, 'utf8');
+    const data = f.base64 ? Buffer.from(f.content, 'base64') : f.content;
+    await fs.promises.writeFile(path.join(dir, f.name), data, f.base64 ? undefined : 'utf8');
   }
   return dir;
 });
@@ -101,6 +102,24 @@ ipcMain.handle('open-file', async (_e, { filters }) => {
   if (r.canceled || !r.filePaths.length) return null;
   const p = r.filePaths[0];
   return { path: p, content: await fs.promises.readFile(p, 'utf8') };
+});
+
+ipcMain.handle('save-binary', async (_e, { base64, defaultPath, filters, filePath }) => {
+  let target = filePath;
+  if (!target) {
+    const r = await dialog.showSaveDialog(win, { defaultPath, filters });
+    if (r.canceled || !r.filePath) return null;
+    target = r.filePath;
+  }
+  await fs.promises.writeFile(target, Buffer.from(base64, 'base64'));
+  return target;
+});
+
+ipcMain.handle('open-binary', async (_e, { filters }) => {
+  const r = await dialog.showOpenDialog(win, { properties: ['openFile'], filters });
+  if (r.canceled || !r.filePaths.length) return null;
+  const p = r.filePaths[0];
+  return { path: p, base64: (await fs.promises.readFile(p)).toString('base64') };
 });
 
 ipcMain.handle('read-path', async (_e, p) => {

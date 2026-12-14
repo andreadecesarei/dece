@@ -33,6 +33,29 @@ Editor per Windows per disegnare **diagrammi origami** ed esportarli in **SVG** 
   - **Due punti**: la piega che porta un punto sull'altro (asse del segmento).
 
   La piega si prolunga fino al bordo della carta, fino alla prima linea oppure per una lunghezza fissa, e usa lo stile scelto.
+- **Misure** (`Q`): distanza tra due punti, angolo da tre punti o tra due linee (o distanza se parallele).
+  Le misure sono mostrate anche in **frazioni del lato della carta** (lato = 1) e i valori notevoli vengono riconosciuti
+  (`0,4142` → `√2−1`, `0,7071` → `√2/2`, `1/3`, `1/φ`…). Con "Crea quota" la misura diventa una **quota** lineare o
+  angolare del diagramma, esportata in SVG/PDF/PNG, in mm o in frazioni del lato (proprietà del documento).
+- **Costruzioni** (`G`): i sette **assiomi di Huzita–Hatori** (per due punti, punto su punto, linea su linea,
+  perpendicolare per un punto, punto su linea per un punto, due punti su due linee, punto su linea perpendicolare a una
+  linea) e la **parallela** a distanza data. Se ci sono più soluzioni si sceglie con un clic.
+- **Piega di coniglio** (`O`): tre vertici → tre valli all'incentro e una piega a monte perpendicolare al lato scelto.
+- **Taglia / Estendi** (`X`): taglia il tratto cliccato fino alle intersezioni più vicine (linee, archi, Bézier);
+  estende una linea fino alla prima linea che incontra (Maiusc = modalità opposta).
+- **Piega il lembo** (`F`): scegli la piega e il lato: la carta viene tagliata lungo la piega, la parte scelta viene
+  ribaltata e il lato bianco/colorato si inverte. Modalità "Copia" (copia specchiata) e "Ribalta". Agisce sulla selezione
+  o su tutta la pagina.
+- **Riquadri dei passi** (`S`): numerati automaticamente in tutto il documento, ritagliano il proprio contenuto;
+  si creano anche tutti insieme dalla griglia dei passi. "Copia nel passo successivo" copia il contenuto di un riquadro
+  nel riquadro con il numero seguente (anche su un'altra pagina).
+- **Dettaglio** (`Z`): cerchio di ingrandimento collegato alla zona di origine, che mostra il contenuto reale della pagina.
+- **Lato colorato**: riempimento colore o **retinato**, scambio rapido bianco ↔ colorato.
+- **Crease pattern**: sui quadrati, **griglia di piega** n×n, diagonali (box pleating) e **raggi a 22,5°** come guide
+  agganciabili (non esportate); **verifica di piegabilità in piano** (Maekawa e Kawasaki) con i vertici non validi
+  evidenziati; **inversione valle ↔ monte** della selezione (`M`).
+- **Importazione** (Ctrl+I): immagini (PNG, JPG, GIF, WebP) e disegni **SVG**, convertiti in oggetti modificabili
+  (rosso = monte, blu = valle, come nei crease pattern).
 - **Stili di piega**: bordo carta, valle (tratteggio), monte (tratto-punto-punto), piega segnata, x-ray, linee guida;
   punte di freccia piena (valle), mezza (monte), aperta, vuota (apri/spingi) su qualsiasi linea o curva.
 - **Tavolozza di simboli** da trascinare nel diagramma: piega a valle/monte, piega e riapri, apri, piega dietro, ripeti,
@@ -44,6 +67,7 @@ Editor per Windows per disegnare **diagrammi origami** ed esportarli in **SVG** 
   impilate (compatibile ovunque) o un file SVG per pagina.
 - **Esportazione PDF** (Ctrl+P): tutte le pagine in un unico PDF oppure solo la pagina corrente. Il PDF è vettoriale,
   ha il formato pagina del documento e il testo resta selezionabile.
+- **Esportazione PNG** (Ctrl+G) a 96, 150, 300 o 600 dpi, pagina corrente o tutte le pagine.
 - Progetti salvati in formato `.origami` (JSON), annulla/ripeti, copia/incolla anche tra pagine, specchia/ruota la selezione.
 
 ## Scorciatoie principali
@@ -51,6 +75,9 @@ Editor per Windows per disegnare **diagrammi origami** ed esportarli in **SVG** 
 | Tasto | Azione |
 |---|---|
 | V L C B R P N D I K T | Seleziona, Linea, Arco, Bézier, Rettangolo, Poligono, Nodo, Dividi, Bisettrice, Punto, Testo |
+| Q G O X F S Z | Misura, Costruisci (assiomi), Coniglio, Taglia/Estendi, Piega lembo, Riquadro, Dettaglio |
+| M | Inverti valle ↔ monte nella selezione |
+| Ctrl+I / Ctrl+G | Importa immagine o SVG / Esporta PNG |
 | Ctrl (tenuto) | Blocco angolo |
 | Alt (tenuto) | Disattiva aggancio |
 | Canc / Frecce | Elimina / sposta (Maiusc 5 mm, Alt 0,1 mm) |
@@ -81,4 +108,6 @@ scaricabili dagli artifact dell'esecuzione.
 - `src/js/geometry.js` — geometria: archi, Bézier, intersezioni, snap angolare, divisione, espressioni.
 - `src/js/render.js` — stili di piega, punte di freccia, esportazione SVG.
 - `src/js/symbols.js` — libreria dei simboli origami.
+- `src/js/tools-ext.js` — misure, assiomi, coniglio, taglia/estendi, piega del lembo, riquadri, dettaglio,
+  verifica di piegabilità, importazione ed esportazione PNG.
 - `src/js/app.js` — editor: strumenti, aggancio, pannelli, pagine, file.

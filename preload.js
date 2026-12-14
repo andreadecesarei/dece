@@ -8,6 +8,8 @@ contextBridge.exposeInMainWorld('native', {
   openFile: (opts) => ipcRenderer.invoke('open-file', opts),
   readPath: (p) => ipcRenderer.invoke('read-path', p),
   exportPdf: (opts) => ipcRenderer.invoke('export-pdf', opts),
+  saveBinary: (opts) => ipcRenderer.invoke('save-binary', opts),
+  openBinary: (opts) => ipcRenderer.invoke('open-binary', opts),
   setDirty: (v) => ipcRenderer.send('set-dirty', v),
   setTitle: (t) => ipcRenderer.send('set-title', t),
   onOpenPath: (cb) => ipcRenderer.on('open-path', (_e, p) => cb(p))

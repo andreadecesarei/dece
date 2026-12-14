@@ -321,10 +321,14 @@
 
   // ---------- Trasformazioni ----------
   G.mapShapePoints = (s, f) => {
-    for (const k of ['p1', 'p2', 'c1', 'c2']) if (s[k]) s[k] = f(s[k]);
+    for (const k of ['p1', 'p2', 'c1', 'c2', 'v', 'a', 'b', 's', 't']) if (s[k] && typeof s[k] === 'object') s[k] = f(s[k]);
     if (s.points) s.points = s.points.map(f);
     if (s.type === 'symbol' || s.type === 'text' || s.type === 'point') {
       const q = f({ x: s.x, y: s.y }); s.x = q.x; s.y = q.y;
+    }
+    if (s.type === 'frame' || s.type === 'image') {
+      const c = f({ x: s.p.x + s.w / 2, y: s.p.y + s.h / 2 });
+      s.p = { x: c.x - s.w / 2, y: c.y - s.h / 2 };
     }
   };
 
@@ -334,8 +338,211 @@
       case 'arc': return [s.p1, s.p2, G.arcMid(s.p1, s.p2, s.bulge)];
       case 'bezier': return [s.p1, s.p2];
       case 'polygon': return s.points.slice();
+      case 'dim': return s.kind === 'ang' ? [s.v, s.a, s.b] : [s.p1, s.p2];
+      case 'frame': case 'image': return [s.p, { x: s.p.x + s.w, y: s.p.y }, { x: s.p.x, y: s.p.y + s.h }, { x: s.p.x + s.w, y: s.p.y + s.h }];
+      case 'detail': return [s.s, s.t];
       default: return [{ x: s.x, y: s.y }];
     }
+  };
+
+  // ---------- Rette infinite { p, d } (d versore) ----------
+  G.lineThrough = (a, b) => ({ p: G.clone(a), d: G.norm(G.sub(b, a)) });
+  G.sideOf = (L, p) => G.cross(L.d, G.sub(p, L.p));
+  G.projOnLine = (L, p) => G.add(L.p, G.mul(L.d, G.dot(G.sub(p, L.p), L.d)));
+  G.distToLine = (L, p) => Math.abs(G.sideOf(L, p));
+  G.reflect = (L, p) => { const q = G.projOnLine(L, p); return { x: 2 * q.x - p.x, y: 2 * q.y - p.y }; };
+  G.lineIntersect = (L1, L2) => {
+    const den = G.cross(L1.d, L2.d);
+    if (Math.abs(den) < 1e-12) return null;
+    return G.add(L1.p, G.mul(L1.d, G.cross(G.sub(L2.p, L1.p), L2.d) / den));
+  };
+  G.perpBisector = (P, Q) => ({ p: G.lerp(P, Q, 0.5), d: G.norm(G.perp(G.sub(Q, P))) });
+
+  // ---------- Assiomi di Huzita–Hatori: ritornano un elenco di pieghe (rette) ----------
+  G.axioms = {
+    // 1: piega per due punti
+    a1: (P, Q) => G.dist(P, Q) < 1e-9 ? [] : [G.lineThrough(P, Q)],
+    // 2: porta P su Q
+    a2: (P, Q) => G.dist(P, Q) < 1e-9 ? [] : [G.perpBisector(P, Q)],
+    // 3: porta la linea L1 su L2 (due bisettrici, o la mediana se parallele)
+    a3: (L1, L2) => {
+      const X = G.lineIntersect(L1, L2);
+      if (!X) {
+        const q = G.projOnLine(L2, L1.p);
+        return G.dist(q, L1.p) < 1e-9 ? [] : [{ p: G.lerp(L1.p, q, 0.5), d: L1.d }];
+      }
+      const out = [];
+      for (const v of [G.add(L1.d, L2.d), G.sub(L1.d, L2.d)]) if (G.len(v) > 1e-9) out.push({ p: X, d: G.norm(v) });
+      return out;
+    },
+    // 4: perpendicolare a L passante per P
+    a4: (L, P) => [{ p: G.clone(P), d: G.perp(L.d) }],
+    // 5: porta P1 su L con una piega passante per P2
+    a5: (P1, L, P2) => {
+      const r = G.dist(P1, P2), F = G.projOnLine(L, P2), h = G.dist(P2, F);
+      if (h > r + 1e-9) return [];
+      const k = Math.sqrt(Math.max(0, r * r - h * h)), out = [];
+      for (const sg of k < 1e-9 ? [0] : [1, -1]) {
+        const Q = G.add(F, G.mul(L.d, sg * k));
+        if (G.dist(Q, P1) > 1e-9) out.push(G.perpBisector(P1, Q));
+      }
+      return out;
+    },
+    // 6: porta P1 su L1 e P2 su L2 (fino a 3 soluzioni, risolto numericamente)
+    a6: (P1, L1, P2, L2) => {
+      const fold = (t) => { const Q = G.add(L1.p, G.mul(L1.d, t)); return G.dist(Q, P1) < 1e-9 ? null : G.perpBisector(P1, Q); };
+      const fn = (t) => { const F = fold(t); return F ? G.sideOf(L2, G.reflect(F, P2)) : NaN; };
+      const t0 = G.dot(G.sub(P1, L1.p), L1.d);
+      const span = 4 * (G.dist(P1, L1.p) + G.dist(P2, L2.p) + G.dist(P1, P2) + 200);
+      const N = 6000, sols = [];
+      let pt = t0 - span, pv = fn(pt);
+      for (let i = 1; i <= N; i++) {
+        const t = t0 - span + 2 * span * i / N, v = fn(t);
+        if (isFinite(pv) && isFinite(v) && (pv === 0 || pv * v < 0)) {
+          let a = pt, b = t, fa = pv;
+          for (let k = 0; k < 80; k++) { const m = (a + b) / 2, fm = fn(m); if (!isFinite(fm)) break; if (fa * fm <= 0) b = m; else { a = m; fa = fm; } }
+          const r = (a + b) / 2, F = fold(r);
+          if (F && Math.abs(fn(r)) < 1e-6 && !sols.some(o => Math.abs(o.t - r) < 1e-5)) sols.push({ t: r, F });
+        }
+        pt = t; pv = v;
+      }
+      return sols.map(o => o.F);
+    },
+    // 7: porta P su L1 con una piega perpendicolare a L2
+    a7: (P, L1, L2) => {
+      const den = G.cross(L1.d, L2.d);
+      if (Math.abs(den) < 1e-12) return [];
+      const k = G.cross(L1.d, G.sub(L1.p, P)) / den;
+      const Q = G.add(P, G.mul(L2.d, k));
+      return [{ p: G.lerp(P, Q, 0.5), d: G.perp(L2.d) }];
+    },
+    // parallela a L a distanza dist dalla parte di P (dist <= 0: passante per P)
+    par: (L, P, dist) => {
+      const sd = G.sideOf(L, P);
+      if (!(dist > 0)) return [{ p: G.clone(P), d: L.d }];
+      const n = G.perp(L.d);
+      return [{ p: G.add(L.p, G.mul(n, (sd >= 0 ? 1 : -1) * dist)), d: L.d }];
+    }
+  };
+
+  // ---------- Ritaglio con una retta ----------
+  // Poligono chiuso: parte con sideOf*sgn >= 0 (Sutherland–Hodgman)
+  G.clipClosed = (pts, L, sgn) => {
+    const out = [], n = pts.length, sd = (p) => G.sideOf(L, p) * sgn;
+    for (let i = 0; i < n; i++) {
+      const a = pts[i], b = pts[(i + 1) % n], da = sd(a), db = sd(b);
+      if (da >= -1e-9) out.push(G.clone(a));
+      if ((da > 1e-9 && db < -1e-9) || (da < -1e-9 && db > 1e-9)) out.push(G.lerp(a, b, da / (da - db)));
+    }
+    // rimuove punti duplicati consecutivi
+    return out.filter((p, i) => G.dist(p, out[(i + 1) % out.length]) > 1e-9);
+  };
+  // Polilinea aperta: tronconi con il loro lato (+1 / -1)
+  G.splitOpenByLine = (pts, L) => {
+    const pieces = [];
+    let cur = [G.clone(pts[0])];
+    const side = (p) => { const v = G.sideOf(L, p); return Math.abs(v) < 1e-9 ? 0 : Math.sign(v); };
+    for (let i = 0; i < pts.length - 1; i++) {
+      const a = pts[i], b = pts[i + 1], sa = side(a), sb = side(b);
+      if (sa * sb < 0) {
+        const da = G.sideOf(L, a), db = G.sideOf(L, b);
+        const x = G.lerp(a, b, da / (da - db));
+        cur.push(x); pieces.push(cur); cur = [G.clone(x)];
+      }
+      cur.push(G.clone(b));
+    }
+    pieces.push(cur);
+    return pieces.filter(q => q.length >= 2).map(q => {
+      let acc = 0; for (const p of q) acc += G.sideOf(L, p);
+      return { pts: q, side: acc >= 0 ? 1 : -1 };
+    });
+  };
+  // Parametri t in cui una curva (linea, arco, Bézier) attraversa la retta L
+  G.curveLineParams = (s, L) => {
+    if (s.type === 'line') {
+      const da = G.sideOf(L, s.p1), db = G.sideOf(L, s.p2);
+      return da * db < 0 ? [da / (da - db)] : [];
+    }
+    const N = 128, out = [];
+    const f = (t) => G.sideOf(L, G.shapePoint(s, t));
+    let pt = 0, pv = f(0);
+    for (let i = 1; i <= N; i++) {
+      const t = i / N, v = f(t);
+      if (pv * v < 0) {
+        let a = pt, b = t, fa = pv;
+        for (let k = 0; k < 50; k++) { const m = (a + b) / 2, fm = f(m); if (fa * fm <= 0) b = m; else { a = m; fa = fm; } }
+        out.push((a + b) / 2);
+      }
+      pt = t; pv = v;
+    }
+    return out;
+  };
+
+  // ---------- Lettura dei path SVG (assoluti, con archi convertiti in Bézier) ----------
+  // Ritorna un elenco di sottopercorsi: { segs: [{ type:'L', a, b } | { type:'C', a, c1, c2, b }], closed }
+  G.parseSvgPath = (d) => {
+    const toks = String(d).match(/[a-df-z]|[-+]?(?:\d*\.\d+|\d+\.?)(?:e[-+]?\d+)?/gi) || [];
+    let i = 0, cmd = '', cur = { x: 0, y: 0 }, start = { x: 0, y: 0 }, lastC = null, lastQ = null;
+    const subs = []; let sub = null;
+    const num = () => parseFloat(toks[i++]);
+    const isNum = () => i < toks.length && !/^[a-z]$/i.test(toks[i]);
+    const ensure = () => { if (!sub) { sub = { segs: [], closed: false }; subs.push(sub); } };
+    const L = (b) => { ensure(); sub.segs.push({ type: 'L', a: cur, b }); cur = b; };
+    const C = (c1, c2, b) => { ensure(); sub.segs.push({ type: 'C', a: cur, c1, c2, b }); cur = b; };
+    while (i < toks.length) {
+      if (/^[a-z]$/i.test(toks[i])) cmd = toks[i++];
+      const rel = cmd === cmd.toLowerCase(), C0 = cmd.toUpperCase();
+      const P = (x, y) => rel ? { x: cur.x + x, y: cur.y + y } : { x, y };
+      if (C0 === 'Z') { if (sub) { if (G.dist(cur, start) > 1e-9) L(start); sub.closed = true; } sub = null; cur = start; lastC = lastQ = null; continue; }
+      if (!isNum()) { i++; continue; }
+      switch (C0) {
+        case 'M': { const p = P(num(), num()); sub = { segs: [], closed: false }; subs.push(sub); cur = start = p; cmd = rel ? 'l' : 'L'; lastC = lastQ = null; break; }
+        case 'L': L(P(num(), num())); lastC = lastQ = null; break;
+        case 'H': { const x = num(); L({ x: rel ? cur.x + x : x, y: cur.y }); lastC = lastQ = null; break; }
+        case 'V': { const y = num(); L({ x: cur.x, y: rel ? cur.y + y : y }); lastC = lastQ = null; break; }
+        case 'C': { const c1 = P(num(), num()), c2 = P(num(), num()), b = P(num(), num()); C(c1, c2, b); lastC = c2; lastQ = null; break; }
+        case 'S': { const c1 = lastC ? { x: 2 * cur.x - lastC.x, y: 2 * cur.y - lastC.y } : cur; const c2 = P(num(), num()), b = P(num(), num()); C(c1, c2, b); lastC = c2; lastQ = null; break; }
+        case 'Q': { const q = P(num(), num()), b = P(num(), num()); C(G.lerp(cur, q, 2 / 3), G.lerp(b, q, 2 / 3), b); lastQ = q; lastC = null; break; }
+        case 'T': { const q = lastQ ? { x: 2 * cur.x - lastQ.x, y: 2 * cur.y - lastQ.y } : cur; const b = P(num(), num()); C(G.lerp(cur, q, 2 / 3), G.lerp(b, q, 2 / 3), b); lastQ = q; lastC = null; break; }
+        case 'A': {
+          const rx = num(), ry = num(), rot = num(), large = num(), sweep = num(), b = P(num(), num());
+          for (const c of G.arcToCubics(cur, rx, ry, rot, large, sweep, b)) C(c[0], c[1], c[2]);
+          lastC = lastQ = null; break;
+        }
+        default: i++;
+      }
+    }
+    return subs.filter(s => s.segs.length);
+  };
+  // Arco ellittico SVG -> elenco di cubiche [c1, c2, fine]
+  G.arcToCubics = (p0, rx, ry, phiDeg, large, sweep, p1) => {
+    if (G.dist(p0, p1) < 1e-12) return [];
+    rx = Math.abs(rx); ry = Math.abs(ry);
+    if (rx < 1e-12 || ry < 1e-12) return [[p0, p1, p1]];
+    const phi = G.rad(phiDeg), cs = Math.cos(phi), sn = Math.sin(phi);
+    const dx = (p0.x - p1.x) / 2, dy = (p0.y - p1.y) / 2;
+    const x1 = cs * dx + sn * dy, y1 = -sn * dx + cs * dy;
+    let lam = (x1 * x1) / (rx * rx) + (y1 * y1) / (ry * ry);
+    if (lam > 1) { rx *= Math.sqrt(lam); ry *= Math.sqrt(lam); }
+    const sg = (large ? 1 : 0) === (sweep ? 1 : 0) ? -1 : 1;
+    const num = rx * rx * ry * ry - rx * rx * y1 * y1 - ry * ry * x1 * x1;
+    const co = sg * Math.sqrt(Math.max(0, num / (rx * rx * y1 * y1 + ry * ry * x1 * x1)));
+    const cx1 = co * rx * y1 / ry, cy1 = -co * ry * x1 / rx;
+    const cx = cs * cx1 - sn * cy1 + (p0.x + p1.x) / 2, cy = sn * cx1 + cs * cy1 + (p0.y + p1.y) / 2;
+    const ang = (ux, uy, vx, vy) => { const a = Math.atan2(ux * vy - uy * vx, ux * vx + uy * vy); return a; };
+    const t1 = ang(1, 0, (x1 - cx1) / rx, (y1 - cy1) / ry);
+    let dt = ang((x1 - cx1) / rx, (y1 - cy1) / ry, (-x1 - cx1) / rx, (-y1 - cy1) / ry);
+    if (!sweep && dt > 0) dt -= 2 * Math.PI; else if (sweep && dt < 0) dt += 2 * Math.PI;
+    const n = Math.ceil(Math.abs(dt) / (Math.PI / 2) - 1e-9), step = dt / n, k = 4 / 3 * Math.tan(step / 4);
+    const pt = (t) => ({ x: cx + rx * Math.cos(t) * cs - ry * Math.sin(t) * sn, y: cy + rx * Math.cos(t) * sn + ry * Math.sin(t) * cs });
+    const dv = (t) => ({ x: -rx * Math.sin(t) * cs - ry * Math.cos(t) * sn, y: -rx * Math.sin(t) * sn + ry * Math.cos(t) * cs });
+    const out = [];
+    for (let j = 0; j < n; j++) {
+      const a = t1 + j * step, b = a + step;
+      const pa = pt(a), pb = j === n - 1 ? p1 : pt(b), da = dv(a), db = dv(b);
+      out.push([G.add(pa, G.mul(da, k)), G.sub(pb, G.mul(db, k)), pb]);
+    }
+    return out;
   };
 
   // ---------- Valutatore di espressioni sicuro (per rapporti e distanze) ----------
