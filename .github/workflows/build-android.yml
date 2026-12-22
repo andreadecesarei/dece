@@ -42,6 +42,16 @@ jobs:
         run: |
           mkdir -p dist-android
           cp android/app/build/outputs/apk/release/app-release.apk "dist-android/OrigamiDiagrammer-${GITHUB_RUN_NUMBER}.apk"
+      - name: Verifica l'APK (contenuto e firma)
+        run: |
+          APK=$(ls dist-android/*.apk)
+          for f in assets/public/index.html assets/public/mobile.css assets/public/js/app.js assets/public/js/mobile.js assets/public/js/native-android.js assets/capacitor.plugins.json; do
+            unzip -l "$APK" "$f" > /dev/null || { echo "manca $f"; exit 1; }
+          done
+          unzip -p "$APK" assets/capacitor.plugins.json
+          BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          "$BT/apksigner" verify --print-certs "$APK" | head -4
+          "$BT/aapt2" dump badging "$APK" | grep -E "^package|sdkVersion|application-label:" || true
       - uses: actions/upload-artifact@v4
         with:
           name: origami-diagrammer-android
