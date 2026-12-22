@@ -89,12 +89,39 @@ Editor per Windows per disegnare **diagrammi origami** ed esportarli in **SVG** 
 | Rotellina, tasto centrale o Spazio+trascina | Zoom, spostamento vista |
 | F1 | Guida rapida |
 
+## Versione Android
+
+La stessa applicazione gira su smartphone e tablet Android (8.0 o successivo) con un'interfaccia touch:
+
+- **barra degli strumenti in basso**, scorrevole; **☰** apre i comandi (nuovo, apri, salva, importa, esportazioni),
+  **Opzioni** apre il pannello dello strumento, del blocco angolo e dell'aggancio, **Simboli** la tavolozza e le proprietà;
+- **un dito** usa lo strumento attivo (trascinare oppure toccare due punti); **due dita** spostano e ingrandiscono la vista;
+- i pulsanti rotondi sul disegno sostituiscono la tastiera: **∠** blocco angolo (Ctrl), **⊕** selezione multipla (Maiusc),
+  **⌀** senza aggancio (Alt), **✓** termina (Invio), **✕** annulla (Esc), **cestino** elimina (Canc);
+- maniglie e tolleranze di selezione più grandi quando si usa il dito;
+- i file si salvano e si aprono con il selettore di Android (memoria del telefono, Drive, ecc.); "Salva" riscrive lo stesso file;
+- **PDF**: si apre la finestra di stampa di Android, dove si sceglie **Salva come PDF** (vettoriale, formato della pagina del diagramma);
+- il lavoro non salvato viene conservato se Android chiude l'app, e riproposto all'avvio;
+- il tasto **Indietro** chiude pannelli e finestre, poi chiede conferma prima di uscire se ci sono modifiche.
+
+**Installazione**: ogni push avvia il workflow **Build Android** (`.github/workflows/build-android.yml`), che produce
+`OrigamiDiagrammer-N.apk` negli artifact dell'esecuzione. Copia l'APK sul telefono, aprilo e consenti l'installazione
+da fonti sconosciute quando richiesto.
+
+L'APK è firmato con una chiave di sviluppo inclusa nel progetto (`android/app/dev-signing.keystore`, non segreta),
+così gli aggiornamenti si installano sopra la versione precedente. Per una firma privata (ad es. per pubblicarla su
+Google Play) aggiungi ai secret del repository `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`,
+`ANDROID_KEY_ALIAS` e `ANDROID_KEY_PASSWORD`: passando a un'altra firma va disinstallata una volta la versione precedente.
+
+Build locale (richiede Node 24, JDK 21 e Android SDK): `npm run android:apk`.
+
 ## Sviluppo
 
 ```bash
 npm install
 npm start          # avvia l'app
 npm test           # test automatico dell'interfaccia (richiede Playwright)
+npm run test:mobile  # test dell'interfaccia touch con il ponte Android simulato
 npm run dist:win   # crea installer e versione portable in dist/
 ```
 
@@ -111,3 +138,6 @@ scaricabili dagli artifact dell'esecuzione.
 - `src/js/tools-ext.js` — misure, assiomi, coniglio, taglia/estendi, piega del lembo, riquadri, dettaglio,
   verifica di piegabilità, importazione ed esportazione PNG.
 - `src/js/app.js` — editor: strumenti, aggancio, pannelli, pagine, file.
+- `src/js/mobile.js`, `src/mobile.css` — interfaccia touch (gesti, cassetti, pulsanti dei modificatori, salvataggio automatico).
+- `src/js/native-android.js` — ponte verso Android; `android/` — progetto Capacitor con il plugin
+  `OrigamiFilesPlugin.java` (selettore di file e stampa/PDF).

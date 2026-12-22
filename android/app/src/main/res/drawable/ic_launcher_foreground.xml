@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Icona: foglio quadrato con un lembo piegato lungo la diagonale -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <path android:fillColor="#FFFFFF" android:pathData="M54,22 L86,54 L54,86 L22,54 Z" />
+    <path android:fillColor="#9CC3E6" android:pathData="M22,54 L86,54 L54,30 Z" />
+    <path android:strokeColor="#1F2933" android:strokeWidth="1.6" android:strokeLineJoin="round" android:fillColor="#00000000"
+        android:pathData="M54,22 L86,54 L54,86 L22,54 Z M22,54 L54,30 L86,54" />
+    <path android:strokeColor="#1F2933" android:strokeWidth="1.6" android:fillColor="#00000000"
+        android:pathData="M25,54 L31,54 M35,54 L41,54 M45,54 L51,54 M55,54 L61,54 M65,54 L71,54 M75,54 L83,54" />
+</vector>

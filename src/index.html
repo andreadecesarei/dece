@@ -2,9 +2,11 @@
 <html lang="it">
 <head>
   <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; script-src 'self'">
   <title>Origami Diagrammer</title>
   <link rel="stylesheet" href="styles.css">
+  <link rel="stylesheet" href="mobile.css">
 </head>
 <body>
   <header id="toolbar">
@@ -131,10 +133,12 @@
   <div id="toast" class="hidden"></div>
   <input type="file" id="file-input" accept=".origami,.json" class="hidden">
 
+  <script src="js/native-android.js"></script>
   <script src="js/geometry.js"></script>
   <script src="js/render.js"></script>
   <script src="js/symbols.js"></script>
   <script src="js/tools-ext.js"></script>
   <script src="js/app.js"></script>
+  <script src="js/mobile.js"></script>
 </body>
 </html>

@@ -1,0 +1,112 @@
+/* Origami Diagrammer - interfaccia touch (attiva con la classe .mobile su <html>) */
+html.mobile {
+  --sat: var(--safe-area-inset-top, env(safe-area-inset-top, 0px));
+  --sab: var(--safe-area-inset-bottom, env(safe-area-inset-bottom, 0px));
+  --sal: var(--safe-area-inset-left, env(safe-area-inset-left, 0px));
+  --sar: var(--safe-area-inset-right, env(safe-area-inset-right, 0px));
+  font-size: 14px;
+  -webkit-tap-highlight-color: transparent;
+}
+html.mobile body { padding: 0 var(--sar) var(--sab) var(--sal); user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+html.mobile input, html.mobile textarea, html.mobile select { user-select: text; -webkit-user-select: text; font-size: 15px; padding: 6px 8px; }
+html.mobile input[type=checkbox], html.mobile input[type=radio] { width: 20px; height: 20px; }
+html.mobile input[type=color] { height: 34px; width: 50px; }
+html.mobile button { padding: 7px 12px; min-height: 36px; }
+html.mobile button:hover { background: #f6f8fb; }
+html.mobile button.accent:hover { background: var(--accent); }
+
+/* barra superiore */
+#m-top { display: none; }
+html.mobile #m-top {
+  display: flex; align-items: center; gap: 4px; padding: calc(4px + var(--sat)) 6px 4px; background: var(--panel);
+  border-bottom: 1px solid var(--border); position: relative; z-index: 12;
+}
+#m-top button { display: flex; align-items: center; gap: 4px; padding: 6px 8px; border-color: transparent; background: transparent; }
+#m-top button svg { width: 22px; height: 22px; }
+#m-top button span { font-size: 12px; }
+#m-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; color: var(--accent); padding-left: 2px; }
+html.mobile.menu-open #m-top [data-m="menu"], html.mobile.left-open #m-top [data-m="left"], html.mobile.right-open #m-top [data-m="right"] { background: var(--accent-soft); color: var(--accent); }
+
+/* menu dei comandi (la barra degli strumenti desktop diventa un foglio) */
+html.mobile #toolbar {
+  display: none; position: fixed; z-index: 11; left: var(--sal); top: calc(52px + var(--sat)); width: min(320px, 92vw);
+  max-height: calc(100vh - 70px - var(--sat)); overflow-y: auto; flex-direction: column; align-items: stretch; gap: 0;
+  padding: 6px; border: 1px solid var(--border); border-radius: 0 0 10px 0; box-shadow: 0 8px 30px rgba(0,0,0,.22);
+}
+html.mobile.menu-open #toolbar { display: flex; }
+html.mobile #toolbar .brand, html.mobile #toolbar .spacer, html.mobile #toolbar .group:has(> [data-cmd="undo"]),
+html.mobile #toolbar .group:has(> [data-cmd="zoomIn"]) { display: none; }
+html.mobile #toolbar .group { flex-wrap: wrap; border-right: 0; border-bottom: 1px solid var(--border); padding: 6px 0; gap: 6px; }
+html.mobile #toolbar .group button { flex: 1 1 45%; }
+html.mobile #toolbar > button[data-cmd="help"] { margin-top: 6px; }
+html.mobile #toolbar > button[data-cmd="help"]::after { content: " Guida"; }
+
+/* pannelli laterali come cassetti */
+html.mobile #main { position: relative; }
+html.mobile #left, html.mobile #right {
+  position: fixed; z-index: 11; top: calc(52px + var(--sat)); bottom: var(--sab); width: min(340px, 88vw);
+  transition: transform .2s ease; box-shadow: 0 0 30px rgba(0,0,0,.25); border: 0;
+}
+html.mobile #left { left: var(--sal); transform: translateX(calc(-100% - 40px)); }
+html.mobile #right { right: var(--sar); transform: translateX(calc(100% + 40px)); }
+html.mobile.left-open #left, html.mobile.right-open #right { transform: none; }
+#m-backdrop { display: none; }
+html.mobile.menu-open #m-backdrop, html.mobile.left-open #m-backdrop, html.mobile.right-open #m-backdrop {
+  display: block; position: fixed; inset: 0; z-index: 10; background: rgba(20, 30, 45, .28);
+}
+html.mobile #palette-section { max-height: 50%; }
+html.mobile #palette { grid-template-columns: repeat(auto-fill, minmax(62px, 1fr)); }
+html.mobile .sym span { font-size: 10px; }
+html.mobile .chips button { padding: 5px 10px; font-size: 13px; min-height: 32px; }
+html.mobile .seg button { padding: 7px 4px; }
+html.mobile .row > input, html.mobile .row > select { width: 130px; }
+
+/* barra degli strumenti in basso */
+html.mobile #m-tools { background: var(--panel); border-top: 1px solid var(--border); overflow-x: auto; overflow-y: hidden; scrollbar-width: none; }
+html.mobile #m-tools::-webkit-scrollbar { display: none; }
+html.mobile #m-tools .tool-grid { display: flex; gap: 4px; padding: 5px 6px; width: max-content; }
+html.mobile #m-tools .tool-grid button { width: 62px; min-height: 52px; padding: 4px 2px; font-size: 10.5px; white-space: normal; line-height: 1.1; }
+html.mobile #m-tools .tool-grid .key { display: none; }
+
+/* area di disegno */
+html.mobile #canvas, html.mobile #canvas-wrap { touch-action: none; }
+#m-mods { display: none; }
+html.mobile #m-mods {
+  display: flex; flex-direction: column; gap: 6px; position: absolute; right: 8px; top: 50%; transform: translateY(-50%); z-index: 2;
+}
+#m-mods button {
+  width: 44px; height: 44px; min-height: 44px; padding: 0; border-radius: 50%; display: flex; align-items: center; justify-content: center;
+  background: rgba(255,255,255,.92); box-shadow: 0 1px 4px rgba(0,0,0,.18);
+}
+#m-mods button svg { width: 22px; height: 22px; }
+#m-mods button.on { background: var(--accent); color: #fff; border-color: var(--accent); }
+#m-mods button[data-key="Enter"] { margin-top: 6px; }
+
+/* pagine e stato */
+html.mobile #pages-bar { padding: 3px 6px; gap: 6px; }
+html.mobile .page-thumb svg { max-height: 40px; width: auto; }
+html.mobile .page-thumb { font-size: 10px; padding: 1px; }
+html.mobile .pages-actions { gap: 3px; }
+html.mobile .pages-actions button { padding: 0; width: 36px; min-height: 36px; font-size: 16px; }
+html.mobile #status { padding: 3px 8px; gap: 10px; font-size: 11.5px; }
+html.mobile #status-pos { display: none; }
+html.mobile #status-hint { margin-left: 0; }
+@media (max-width: 480px) { #m-top button span { display: none; } }
+
+/* finestre */
+html.mobile .modal-box { width: min(560px, 94vw); max-height: 86vh; padding: 14px; }
+html.mobile .modal-box td:first-child { white-space: normal; }
+html.mobile #toast { bottom: calc(150px + var(--sab)); max-width: 90vw; text-align: center; }
+
+/* orizzontale: barre più basse */
+@media (max-height: 500px) {
+  html.mobile #m-top { padding-top: calc(2px + var(--sat)); padding-bottom: 2px; }
+  html.mobile #m-tools .tool-grid button { flex-direction: row; width: auto; min-height: 36px; padding: 2px 8px; gap: 4px; white-space: nowrap; }
+  html.mobile #m-tools .tool-grid button svg { width: 18px; height: 18px; }
+  html.mobile .page-thumb svg { max-height: 28px; }
+  html.mobile .page-thumb { font-size: 0; }
+  html.mobile #status { display: none; }
+  html.mobile #m-mods { flex-direction: row; top: auto; bottom: 8px; transform: none; }
+  html.mobile #m-mods button[data-key="Enter"] { margin-top: 0; margin-left: 6px; }
+  html.mobile #toast { bottom: calc(90px + var(--sab)); }
+}

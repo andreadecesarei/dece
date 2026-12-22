@@ -1,0 +1,10 @@
+{
+  "appId": "it.dece.origamidiagrammer",
+  "appName": "Origami Diagrammer",
+  "webDir": "src",
+  "android": {
+    "allowMixedContent": false,
+    "captureInput": true,
+    "webContentsDebuggingEnabled": false
+  }
+}

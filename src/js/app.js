@@ -67,6 +67,7 @@
   const st = {
     doc: newDoc(), pageIdx: 0, tool: 'select', sel: new Set(),
     view: { zoom: 3, x: 40, y: 30 },
+    touch: false, latch: { ctrl: false, shift: false, alt: false },
     filePath: null, dirty: false, undo: [], redo: [],
     drawing: null, drag: null, pan: null, space: false,
     mouse: { w: { x: 0, y: 0 }, s: { x: 0, y: 0 }, ctrl: false, shift: false, alt: false, inside: false },
@@ -130,6 +131,9 @@
   }
   function screenToWorld(sx, sy) { return { x: (sx - st.view.x) / st.view.zoom, y: (sy - st.view.y) / st.view.zoom }; }
   function worldToScreen(p) { return { x: p.x * st.view.zoom + st.view.x, y: p.y * st.view.zoom + st.view.y }; }
+  // Tolleranze più ampie quando si usa il dito (schermi touch)
+  const hitPx = () => (st.touch ? 22 : 10);
+  const hs = () => (st.touch ? 2.2 : 1);
   function evtScreen(e) { const r = svg.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; }
   function zoomAt(factor, sx, sy) {
     const v = st.view;
@@ -196,11 +200,11 @@
     const px = 1 / st.view.zoom;
     const rank = { image: -2, frame: -1, polygon: 0, line: 1, arc: 1, bezier: 1, detail: 1, dim: 2, text: 2, symbol: 3, point: 4 };
     const shapes = page().shapes.map((s, i) => [s, i]).sort((a, b) => ((rank[a[0].type] || 0) - (rank[b[0].type] || 0)) || (a[1] - b[1]));
-    const sw10 = fmt(10 * px, 4);
+    const sw10 = fmt(hitPx() * px, 4);
     let h = '';
     for (const [s] of shapes) {
       if (s.type === 'line' || s.type === 'arc' || s.type === 'bezier' || s.type === 'polygon') {
-        h += `<path data-id="${s.id}" d="${R.pathD(s)}" fill="none" stroke="transparent" stroke-width="${fmt(10 * px, 4)}" pointer-events="stroke"/>`;
+        h += `<path data-id="${s.id}" d="${R.pathD(s)}" fill="none" stroke="transparent" stroke-width="${fmt(hitPx() * px, 4)}" pointer-events="stroke"/>`;
       } else if (s.type === 'text') {
         const b = R.shapeBBox(s);
         h += `<rect data-id="${s.id}" x="${b.x}" y="${b.y}" width="${b.w}" height="${b.h}" fill="transparent" pointer-events="all"/>`;
@@ -208,7 +212,7 @@
         const d = SYM.get(s.symbol); const b = d ? d.box : [-10, -10, 20, 20];
         h += `<g transform="${R.symbolTransform(s)}"><rect data-id="${s.id}" x="${b[0]}" y="${b[1]}" width="${b[2]}" height="${b[3]}" fill="transparent" pointer-events="all"/></g>`;
       } else if (s.type === 'point') {
-        h += `<circle data-id="${s.id}" cx="${s.x}" cy="${s.y}" r="${fmt(6 * px, 4)}" fill="transparent" pointer-events="all"/>`;
+        h += `<circle data-id="${s.id}" cx="${s.x}" cy="${s.y}" r="${fmt((st.touch ? 14 : 6) * px, 4)}" fill="transparent" pointer-events="all"/>`;
       } else if (s.type === 'frame') {
         h += `<rect data-id="${s.id}" x="${s.p.x}" y="${s.p.y}" width="${s.w}" height="${s.h}" fill="none" stroke="transparent" stroke-width="${sw10}" pointer-events="stroke"/>`;
       } else if (s.type === 'image') {
@@ -269,6 +273,7 @@
   }
 
   function handlesFor(s, px) {
+    px = px * hs();
     const sq = (key, p, cls) => `<rect class="handle ${cls || ''}" data-handle="${key}" x="${p.x - 4 * px}" y="${p.y - 4 * px}" width="${8 * px}" height="${8 * px}" stroke-width="${1.3 * px}"/>`;
     const ci = (key, p, cls) => `<circle class="handle ${cls || ''}" data-handle="${key}" cx="${p.x}" cy="${p.y}" r="${4.5 * px}" stroke-width="${1.3 * px}"/>`;
     const ln = (a, b) => `<line x1="${a.x}" y1="${a.y}" x2="${b.x}" y2="${b.y}" stroke="#c98a00" stroke-width="${px}" pointer-events="none"/>`;
@@ -394,7 +399,7 @@
 
   function findSnap(raw, excl) {
     if (st.mouse.alt) return null;
-    const tol = 10 / st.view.zoom;
+    const tol = hitPx() / st.view.zoom;
     const data = getSnapData(excl);
     let best = null, bs = Infinity;
     for (const c of data.pts) {
@@ -426,7 +431,7 @@
       const c = G.constrainToAngle(origin, raw, angleCands());
       let p = c.p, kind = 'angle';
       if (!st.mouse.alt) {
-        const tol = 10 / st.view.zoom;
+        const tol = hitPx() / st.view.zoom;
         const data = getSnapData(excl);
         let best = null, bd = tol;
         for (const sp of data.pts) {
@@ -624,7 +629,7 @@
   }
 
   function divideTargetAt(raw) {
-    const tol = 10 / st.view.zoom;
+    const tol = hitPx() / st.view.zoom;
     let best = null, bd = tol;
     for (const s of page().shapes) {
       if (!(G.isCurve(s) || s.type === 'polygon')) continue;
@@ -1198,7 +1203,7 @@
     st.node = null;
     if (hit) {
       const id = hit.dataset.id;
-      if (e.shiftKey) {
+      if (st.mouse.shift) {
         if (st.sel.has(id)) st.sel.delete(id); else st.sel.add(id);
       } else if (!st.sel.has(id)) {
         st.sel = new Set([id]);
@@ -1215,8 +1220,8 @@
       renderCanvas(); renderProps();
       return;
     }
-    if (!e.shiftKey) st.sel.clear();
-    st.drag = { kind: 'box', start: raw, cur: raw, additive: e.shiftKey };
+    if (!st.mouse.shift) st.sel.clear();
+    st.drag = { kind: 'box', start: raw, cur: raw, additive: st.mouse.shift };
     renderOverlay(); renderProps();
   }
 
@@ -1423,15 +1428,22 @@
   // ------------------------------------------------------------------
   // Eventi del mouse / tastiera
   // ------------------------------------------------------------------
-  function updateMods(e) { st.mouse.ctrl = !!(e.ctrlKey || e.metaKey); st.mouse.shift = !!e.shiftKey; st.mouse.alt = !!e.altKey; }
+  // st.latch: modificatori "bloccati" dai pulsanti dell'interfaccia touch
+  function updateMods(e) {
+    const L = st.latch;
+    st.mouse.ctrl = !!(e.ctrlKey || e.metaKey || L.ctrl); st.mouse.shift = !!(e.shiftKey || L.shift); st.mouse.alt = !!(e.altKey || L.alt);
+  }
 
+  // la cattura può fallire per un tocco già terminato (tocchi brevi sugli schermi touch)
+  function capture(e) { try { svg.setPointerCapture(e.pointerId); } catch (err) { /* ignora */ } }
   svg.addEventListener('pointerdown', (e) => {
+    st.touch = e.pointerType === 'touch';
     updateMods(e);
     const s = evtScreen(e);
     st.mouse.s = s; st.mouse.w = screenToWorld(s.x, s.y);
     if (e.button === 1 || (e.button === 0 && st.space)) {
       st.pan = { sx: s.x, sy: s.y, vx: st.view.x, vy: st.view.y };
-      svg.classList.add('panning'); svg.setPointerCapture(e.pointerId); e.preventDefault();
+      svg.classList.add('panning'); capture(e); e.preventDefault();
       return;
     }
     if (e.button === 2) {
@@ -1444,7 +1456,7 @@
     }
     if (e.button !== 0) return;
     if (document.activeElement && document.activeElement !== document.body) document.activeElement.blur();
-    svg.setPointerCapture(e.pointerId);
+    capture(e);
     if (st.tool === 'select') selectDown(e, st.mouse.w);
     else toolDown(e, st.mouse.w);
   });
@@ -1466,6 +1478,12 @@
     else toolMove(st.mouse.w);
   }
 
+  svg.addEventListener('pointercancel', (e) => {
+    if (st.pan) { st.pan = null; svg.classList.remove('panning'); return; }
+    // gesto interrotto (es. secondo dito sullo schermo): annulla il tratto appena iniziato
+    if (st.drawing && st.drawing.downS) { st.drawing = null; st.snapInfo = null; renderOverlay(); return; }
+    if (st.tool === 'select') selectUp(); else { toolUp(); renderOverlay(); }
+  });
   svg.addEventListener('pointerup', (e) => {
     updateMods(e);
     if (st.pan) { st.pan = null; svg.classList.remove('panning'); return; }
@@ -1582,7 +1600,7 @@
       if (!isTyping()) refreshMove();
     }
   });
-  window.addEventListener('blur', () => { st.mouse.ctrl = st.mouse.alt = st.mouse.shift = false; st.space = false; });
+  window.addEventListener('blur', () => { st.mouse.ctrl = st.latch.ctrl; st.mouse.alt = st.latch.alt; st.mouse.shift = st.latch.shift; st.space = false; });
 
   function selectAll() {
     if (st.tool !== 'select') setTool('select');
@@ -2276,7 +2294,16 @@
     clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.add('hidden'), 2600);
   }
   function showHelp() {
-    const rows = [
+    const touchRows = document.documentElement.classList.contains('mobile') ? [
+      ['Due dita', 'Sposta la vista e ingrandisci (pizzica)'],
+      ['∠ (pulsante)', 'Blocco angolo: equivale a tenere premuto Ctrl'],
+      ['⊕ (pulsante)', 'Selezione multipla: equivale a Maiusc'],
+      ['⌀ (pulsante)', 'Disattiva l\'aggancio: equivale ad Alt'],
+      ['✓ / ✕ / cestino', 'Termina (Invio) / annulla (Esc) / elimina (Canc)'],
+      ['Opzioni / Simboli', 'Aprono i pannelli laterali: opzioni dello strumento, aggancio, simboli e proprietà'],
+      ['Tasto Indietro', 'Chiude pannelli e finestre; dalla schermata principale esce dall\'app']
+    ] : [];
+    const rows = touchRows.concat([
       ['V L C B R P N D I K T', 'Strumenti: seleziona, linea, arco, Bézier, rettangolo, poligono, nodo, dividi, bisettrice, punto, testo'],
       ['Q G O X F S Z', 'Misura, costruisci (assiomi), piega di coniglio, taglia/estendi, piega il lembo, riquadro del passo, dettaglio'],
       ['M', 'Inverte valle ↔ monte nella selezione'],
@@ -2297,7 +2324,7 @@
       ['N / doppio clic su una linea', 'Aggiunge un nodo: trascinalo per piegare la linea, Canc per eliminarlo, "Spezza qui" per dividerla'],
       ['Invio / tasto destro', 'Termina poligono o Bézier'],
       ['Esc', 'Annulla il disegno in corso / deseleziona']
-    ];
+    ]);
     openModal(`<h2>Guida rapida</h2><table>${rows.map(r => `<tr><td>${r[0]}</td><td>${r[1]}</td></tr>`).join('')}</table>
       <p class="hint">Simboli: trascinali dalla tavolozza a destra. Selezionato un simbolo, usa la maniglia verde per ruotarlo (Ctrl = a passi) e quella quadrata per scalarlo.</p>
       <div class="actions"><button class="accent" data-modal="cancel">Chiudi</button></div>`);
@@ -2364,5 +2391,7 @@
   if (!native) window.addEventListener('beforeunload', (e) => { if (st.dirty) { e.preventDefault(); e.returnValue = ''; } });
 
   // Interfaccia minima per test automatici e debug
-  window.OD.app = { st, settings, setTool, renderAll, exportPage: () => R.exportPage(st.doc, page()), exportMulti: (m) => R.exportMulti(st.doc, m), pdfHtml: (all) => R.pdfHtml(st.doc, all === false ? [page()] : st.doc.pages), loadFromText, zoomFit, runCmd, ext: EXT };
+  window.OD.app = { st, settings, setTool, renderAll, exportPage: () => R.exportPage(st.doc, page()), exportMulti: (m) => R.exportMulti(st.doc, m), pdfHtml: (all) => R.pdfHtml(st.doc, all === false ? [page()] : st.doc.pages), loadFromText, zoomFit, runCmd, ext: EXT,
+    zoomAt, applyView, refreshMove, closeModal, confirmDialog, toast, isDirty: () => st.dirty, docJson: () => JSON.stringify(st.doc),
+    restoreDoc: (text) => { loadFromText(text, null); markDirty(true); }, svg };
 })();
