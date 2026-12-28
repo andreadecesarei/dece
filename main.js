@@ -1,5 +1,6 @@
 // Origami Diagrammer - processo principale Electron
-const { app, BrowserWindow, ipcMain, dialog, Menu, shell } = require('electron');
+const { app, BrowserWindow, ipcMain, dialog, Menu, shell, net } = require('electron');
+const { spawn } = require('child_process');
 const path = require('path');
 const fs = require('fs');
 const os = require('os');
@@ -152,3 +153,66 @@ ipcMain.handle('export-pdf', async (_e, { html, defaultPath, filePath }) => {
 });
 
 ipcMain.on('quit-now', () => { forceClose = true; if (win) win.close(); });
+
+// ------------------------------------------------------------------
+// Aggiornamenti: le build sono pubblicate come release su GitHub
+// (tag "windows-N"). Si accettano solo indirizzi di questo repository.
+// ------------------------------------------------------------------
+const API_PREFIX = 'https://api.github.com/repos/andreadecesarei/dece/';
+const DL_PREFIX = 'https://github.com/andreadecesarei/dece/releases/download/';
+let downloaded = null;
+
+function buildNumber() {
+  try { return Number(JSON.parse(fs.readFileSync(path.join(__dirname, 'build-info.json'), 'utf8')).build) || 0; } catch (e) { return 0; }
+}
+
+ipcMain.handle('update-info', () => ({
+  channel: 'windows', build: buildNumber(), version: app.getVersion(),
+  portable: !!process.env.PORTABLE_EXECUTABLE_FILE, supported: process.platform === 'win32' && app.isPackaged
+}));
+
+ipcMain.handle('http-get-text', async (_e, url) => {
+  if (typeof url !== 'string' || !url.startsWith(API_PREFIX)) throw new Error('Indirizzo non consentito');
+  const r = await net.fetch(url, { headers: { Accept: 'application/vnd.github+json', 'User-Agent': 'OrigamiDiagrammer' } });
+  if (!r.ok) throw new Error('risposta HTTP ' + r.status);
+  return r.text();
+});
+
+ipcMain.handle('download-update', async (e, { url, name }) => {
+  if (typeof url !== 'string' || !url.startsWith(DL_PREFIX)) throw new Error('Indirizzo non consentito');
+  const safe = String(name || 'aggiornamento.exe').replace(/[^A-Za-z0-9 ()._-]/g, '_');
+  // versione portable: il nuovo eseguibile va accanto a quello attuale; installer: cartella temporanea
+  const dir = process.env.PORTABLE_EXECUTABLE_DIR || path.join(os.tmpdir(), 'origami-diagrammer-update');
+  await fs.promises.mkdir(dir, { recursive: true });
+  const dest = path.join(dir, safe);
+  const r = await net.fetch(url, { headers: { 'User-Agent': 'OrigamiDiagrammer' } });
+  if (!r.ok || !r.body) throw new Error('risposta HTTP ' + r.status);
+  const total = Number(r.headers.get('content-length')) || 0;
+  const tmp = dest + '.part';
+  const out = fs.createWriteStream(tmp);
+  let loaded = 0, last = 0;
+  try {
+    const reader = r.body.getReader();
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      loaded += value.length;
+      if (!out.write(Buffer.from(value))) await new Promise(res => out.once('drain', res));
+      if (loaded - last > 1 << 20) { last = loaded; e.sender.send('update-progress', { loaded, total }); }
+    }
+  } finally {
+    await new Promise(res => out.end(res));
+  }
+  if (total && loaded !== total) { await fs.promises.unlink(tmp).catch(() => {}); throw new Error('scaricamento incompleto'); }
+  await fs.promises.rename(tmp, dest);
+  downloaded = dest;
+  return dest;
+});
+
+ipcMain.handle('apply-update', async (_e, { file }) => {
+  if (!downloaded || file !== downloaded || !fs.existsSync(file)) throw new Error('File di aggiornamento non trovato');
+  spawn(file, [], { detached: true, stdio: 'ignore' }).unref();
+  forceClose = true;
+  setTimeout(() => app.quit(), 400);
+  return { started: true };
+});

@@ -11,6 +11,14 @@ import android.print.PrintDocumentAdapter;
 import android.print.PrintManager;
 import android.provider.DocumentsContract;
 import android.provider.OpenableColumns;
+import android.provider.Settings;
+import android.content.pm.PackageInfo;
+import android.os.Build;
+import androidx.core.content.FileProvider;
+import java.io.File;
+import java.io.FileOutputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
 import android.util.Base64;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
@@ -194,6 +202,134 @@ public class OrigamiFilesPlugin extends Plugin {
                 call.reject("Stampa non disponibile: " + e.getMessage());
             }
         });
+    }
+
+    // ---------------------------------------------------------------- aggiornamenti
+    // Le release dell'app sono pubblicate su GitHub: si accetta solo questo repository.
+    private static final String API_PREFIX = "https://api.github.com/repos/andreadecesarei/dece/";
+    private static final String DL_PREFIX = "https://github.com/andreadecesarei/dece/releases/download/";
+
+    @PluginMethod
+    public void appInfo(PluginCall call) {
+        try {
+            PackageInfo pi = getContext().getPackageManager().getPackageInfo(getContext().getPackageName(), 0);
+            JSObject r = new JSObject();
+            long code = Build.VERSION.SDK_INT >= 28 ? pi.getLongVersionCode() : pi.versionCode;
+            r.put("build", code);
+            r.put("version", pi.versionName);
+            call.resolve(r);
+        } catch (Exception e) {
+            call.reject(e.getMessage());
+        }
+    }
+
+    @PluginMethod
+    public void getText(PluginCall call) {
+        final String url = call.getString("url", "");
+        if (!url.startsWith(API_PREFIX)) { call.reject("Indirizzo non consentito"); return; }
+        new Thread(() -> {
+            HttpURLConnection c = null;
+            try {
+                c = (HttpURLConnection) new URL(url).openConnection();
+                c.setConnectTimeout(15000);
+                c.setReadTimeout(20000);
+                c.setRequestProperty("Accept", "application/vnd.github+json");
+                c.setRequestProperty("User-Agent", "OrigamiDiagrammer");
+                int code = c.getResponseCode();
+                if (code != 200) throw new Exception("risposta HTTP " + code);
+                ByteArrayOutputStream bo = new ByteArrayOutputStream();
+                try (InputStream is = c.getInputStream()) {
+                    byte[] buf = new byte[16384];
+                    int n;
+                    while ((n = is.read(buf)) > 0) bo.write(buf, 0, n);
+                }
+                JSObject r = new JSObject();
+                r.put("text", new String(bo.toByteArray(), StandardCharsets.UTF_8));
+                call.resolve(r);
+            } catch (Exception e) {
+                call.reject("Connessione non riuscita: " + e.getMessage());
+            } finally {
+                if (c != null) c.disconnect();
+            }
+        }).start();
+    }
+
+    @PluginMethod
+    public void downloadUpdate(PluginCall call) {
+        final String url = call.getString("url", "");
+        final String name = call.getString("name", "aggiornamento.apk").replaceAll("[^A-Za-z0-9._-]", "_");
+        if (!url.startsWith(DL_PREFIX)) { call.reject("Indirizzo non consentito"); return; }
+        new Thread(() -> {
+            HttpURLConnection c = null;
+            try {
+                File dir = new File(getContext().getCacheDir(), "updates");
+                if (dir.exists()) { File[] old = dir.listFiles(); if (old != null) for (File f : old) f.delete(); }
+                dir.mkdirs();
+                File out = new File(dir, name);
+                c = (HttpURLConnection) new URL(url).openConnection();
+                c.setInstanceFollowRedirects(true);
+                c.setConnectTimeout(15000);
+                c.setReadTimeout(30000);
+                c.setRequestProperty("User-Agent", "OrigamiDiagrammer");
+                int code = c.getResponseCode();
+                if (code != 200) throw new Exception("risposta HTTP " + code);
+                long total = c.getContentLengthLong(), loaded = 0, lastSent = 0;
+                try (InputStream is = c.getInputStream(); FileOutputStream os = new FileOutputStream(out)) {
+                    byte[] buf = new byte[65536];
+                    int n;
+                    while ((n = is.read(buf)) > 0) {
+                        os.write(buf, 0, n);
+                        loaded += n;
+                        if (loaded - lastSent > 131072) {
+                            lastSent = loaded;
+                            JSObject p = new JSObject();
+                            p.put("loaded", loaded);
+                            p.put("total", total);
+                            notifyListeners("updateProgress", p);
+                        }
+                    }
+                }
+                if (total > 0 && loaded != total) throw new Exception("scaricamento incompleto");
+                JSObject r = new JSObject();
+                r.put("file", out.getAbsolutePath());
+                r.put("size", loaded);
+                call.resolve(r);
+            } catch (Exception e) {
+                call.reject("Scaricamento non riuscito: " + e.getMessage());
+            } finally {
+                if (c != null) c.disconnect();
+            }
+        }).start();
+    }
+
+    @PluginMethod
+    public void installApk(PluginCall call) {
+        try {
+            File f = new File(call.getString("file", ""));
+            File dir = new File(getContext().getCacheDir(), "updates");
+            if (!f.exists() || !dir.getCanonicalPath().equals(f.getParentFile().getCanonicalPath())) {
+                call.reject("File di aggiornamento non trovato");
+                return;
+            }
+            JSObject r = new JSObject();
+            if (!getContext().getPackageManager().canRequestPackageInstalls()) {
+                // l'utente deve consentire una volta "Installa app sconosciute" per questa app
+                Intent s = new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:" + getContext().getPackageName()));
+                getActivity().startActivity(s);
+                r.put("needsPermission", true);
+                call.resolve(r);
+                return;
+            }
+            Uri uri = FileProvider.getUriForFile(getContext(), getContext().getPackageName() + ".fileprovider", f);
+            Intent i = new Intent(Intent.ACTION_VIEW);
+            i.setDataAndType(uri, "application/vnd.android.package-archive");
+            i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK);
+            getActivity().startActivity(i);
+            r.put("started", true);
+            call.resolve(r);
+        } catch (Exception e) {
+            call.reject("Installazione non avviata: " + e.getMessage());
+        }
     }
 
     // ---------------------------------------------------------------- utilità

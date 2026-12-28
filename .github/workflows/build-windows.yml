@@ -9,6 +9,8 @@ on:
 jobs:
   build:
     runs-on: windows-latest
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -16,6 +18,10 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
+      - name: Numero di build (per l'aggiornamento dall'app)
+        shell: bash
+        run: |
+          echo "{\"build\": ${GITHUB_RUN_NUMBER}}" > build-info.json
       - run: npm run dist:win
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: 'false'
@@ -25,3 +31,17 @@ jobs:
           path: |
             dist/*.exe
           if-no-files-found: error
+      # Release pubblica: l'app la usa per aggiornarsi da sola (pulsante Aggiorna)
+      - name: Pubblica la release per l'aggiornamento dall'app
+        if: github.event_name == 'push'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cp dist/*Setup*.exe OrigamiDiagrammer-Setup.exe
+          cp "$(ls dist/*.exe | grep -v Setup | head -1)" OrigamiDiagrammer-Portable.exe
+          git log -1 --pretty=%B | grep -v -e '^Co-Authored-By:' -e '^Claude-Session:' > notes.txt
+          gh release create "windows-${GITHUB_RUN_NUMBER}" OrigamiDiagrammer-Setup.exe OrigamiDiagrammer-Portable.exe \
+            --target "$GITHUB_SHA" --title "Windows · build ${GITHUB_RUN_NUMBER}" --notes-file notes.txt --latest=false
+          gh release list --limit 100 --json tagName --jq '.[].tagName' | grep '^windows-' | sort -t- -k2 -n -r | tail -n +6 \
+            | xargs -r -I{} gh release delete {} --yes --cleanup-tag

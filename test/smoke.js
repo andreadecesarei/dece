@@ -454,6 +454,8 @@ function assert(cond, msg) { if (!cond) throw new Error('FALLITO: ' + msg); cons
   await page.keyboard.press('Escape');
   await page.screenshot({ path: path.join(outDir, 'screenshot.png') });
 
+  assert(await page.evaluate(() => document.getElementById('btn-update').classList.contains('hidden')), 'nel browser la voce Aggiorna è nascosta');
+
   // 15) copia, taglia e incolla nel punto indicato
   {
     const approx = (a, b, t) => Math.abs(a - b) <= (t == null ? 1e-6 : t);

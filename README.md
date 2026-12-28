@@ -109,6 +109,14 @@ La stessa applicazione gira su smartphone e tablet Android (8.0 o successivo) co
 - il lavoro non salvato viene conservato se Android chiude l'app, e riproposto all'avvio;
 - il tasto **Indietro** chiude pannelli e finestre, poi chiede conferma prima di uscire se ci sono modifiche.
 
+**Aggiornamento dall'app**: menu **☰ → Aggiorna…** (su Windows il pulsante **Aggiorna…** nella barra) controlla
+le release pubblicate su GitHub, mostra le novità, scarica il file e avvia l'installazione: su Android si apre la
+schermata di installazione di sistema (la prima volta va consentito "Installa app sconosciute" per Origami Diagrammer),
+su Windows parte il programma di installazione e l'app si chiude (la versione portable scarica il nuovo eseguibile
+accanto a quello attuale). All'avvio l'app controlla da sola, al massimo ogni 12 ore, e segnala se c'è una build nuova.
+Ogni push pubblica le release `android-N` e `windows-N` (si tengono le ultime 5 per ciascuna), scaricabili da chiunque
+senza accesso a GitHub.
+
 **Installazione**: ogni push avvia il workflow **Build Android** (`.github/workflows/build-android.yml`), che produce
 `OrigamiDiagrammer-N.apk` negli artifact dell'esecuzione. Copia l'APK sul telefono, aprilo e consenti l'installazione
 da fonti sconosciute quando richiesto.

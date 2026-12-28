@@ -65,6 +65,15 @@
       });
       return null;
     },
+    // ---- aggiornamenti dall'app (release su GitHub)
+    async updateInfo() { const r = await call('appInfo'); return { channel: 'android', build: Number(r.build) || 0, version: r.version }; },
+    async httpGetText(url) { return (await call('getText', { url })).text; },
+    async downloadUpdate({ url, name }) { return (await call('downloadUpdate', { url, name })).file; },
+    async applyUpdate({ file }) { return call('installApk', { file }); },
+    onUpdateProgress(cb) {
+      const P = (C.Plugins && C.Plugins.OrigamiFiles) || (C.registerPlugin && C.registerPlugin('OrigamiFiles'));
+      if (P && P.addListener) P.addListener('updateProgress', cb);
+    },
     setDirty() {},
     setTitle() {},
     onOpenPath() {}

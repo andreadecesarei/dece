@@ -9,6 +9,8 @@ on:
 jobs:
   build:
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -57,3 +59,16 @@ jobs:
           name: origami-diagrammer-android
           path: dist-android/*.apk
           if-no-files-found: error
+      # Release pubblica: l'app la usa per aggiornarsi da sola (menu ☰ → Aggiorna)
+      - name: Pubblica la release per l'aggiornamento dall'app
+        if: github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cp dist-android/*.apk OrigamiDiagrammer.apk
+          git log -1 --pretty=%B | grep -v -e '^Co-Authored-By:' -e '^Claude-Session:' > notes.txt
+          gh release create "android-${GITHUB_RUN_NUMBER}" OrigamiDiagrammer.apk \
+            --target "$GITHUB_SHA" --title "Android · build ${GITHUB_RUN_NUMBER}" --notes-file notes.txt --latest=false
+          # tiene solo le ultime 5 release Android
+          gh release list --limit 100 --json tagName --jq '.[].tagName' | grep '^android-' | sort -t- -k2 -n -r | tail -n +6 \
+            | xargs -r -I{} gh release delete {} --yes --cleanup-tag

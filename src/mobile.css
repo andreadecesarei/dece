@@ -38,7 +38,7 @@ html.mobile #toolbar .brand, html.mobile #toolbar .spacer, html.mobile #toolbar 
 html.mobile #toolbar .group:has(> [data-cmd="zoomIn"]) { display: none; }
 html.mobile #toolbar .group { flex-wrap: wrap; border-right: 0; border-bottom: 1px solid var(--border); padding: 6px 0; gap: 6px; }
 html.mobile #toolbar .group button { flex: 1 1 45%; }
-html.mobile #toolbar > button[data-cmd="help"] { margin-top: 6px; }
+html.mobile #toolbar > button[data-cmd="help"], html.mobile #toolbar > #btn-update { margin-top: 6px; }
 html.mobile #toolbar > button[data-cmd="help"]::after { content: " Guida"; }
 
 /* pannelli laterali come cassetti */

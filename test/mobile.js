@@ -17,6 +17,7 @@ function assert(cond, msg) { if (!cond) throw new Error('FALLITO: ' + msg); cons
   // finto Capacitor: registra le chiamate al plugin e risponde come farebbe Android
   await ctx.addInitScript(() => {
     window.__calls = [];
+    try { localStorage.setItem('od-update-check', String(Date.now())); } catch (e) { /* niente controllo automatico durante il test */ }
     const files = { 'content://doc/prova': '' };
     window.Capacitor = {
       isNativePlatform: () => true,
@@ -27,6 +28,18 @@ function assert(cond, msg) { if (!cond) throw new Error('FALLITO: ' + msg); cons
         if (method === 'writeUri') return Promise.resolve({ uri: opts.uri, name: 'diagramma.origami' });
         if (method === 'openDocument') return Promise.resolve(window.__openReply || { cancelled: true });
         if (method === 'saveToFolder') return Promise.resolve({ folder: 'Download', count: opts.files.length });
+        // aggiornamento: build installata 3, release su GitHub fino alla 7
+        if (method === 'appInfo') return Promise.resolve({ build: 3, version: '1.0.0' });
+        if (method === 'getText') {
+          const dl = (t) => 'https://github.com/andreadecesarei/dece/releases/download/' + t + '/OrigamiDiagrammer.apk';
+          return Promise.resolve({ text: JSON.stringify([
+            { tag_name: 'windows-9', assets: [{ name: 'OrigamiDiagrammer-Setup.exe', size: 1, browser_download_url: 'x' }] },
+            { tag_name: 'android-7', body: 'Copia e incolla\nAggiornamento dall\'app', published_at: '2026-12-28T10:00:00Z', assets: [{ name: 'OrigamiDiagrammer.apk', size: 3200000, browser_download_url: dl('android-7') }] },
+            { tag_name: 'android-5', assets: [{ name: 'OrigamiDiagrammer.apk', size: 3100000, browser_download_url: dl('android-5') }] }
+          ]) });
+        }
+        if (method === 'downloadUpdate') return Promise.resolve({ file: '/data/cache/updates/' + opts.name });
+        if (method === 'installApk') { window.__installs = (window.__installs || 0) + 1; return Promise.resolve(window.__installs === 1 ? { needsPermission: true } : { started: true }); }
         return Promise.resolve({});
       }
     };
@@ -193,6 +206,28 @@ function assert(cond, msg) { if (!cond) throw new Error('FALLITO: ' + msg); cons
   assert(await page.isVisible('#modal [data-modal="ok"]'), 'proposta di ripristino all\'avvio');
   await page.tap('#modal [data-modal="ok"]'); await page.waitForTimeout(200);
   assert((await page.evaluate(() => OD.app.st.doc.pages.length)) === 3, 'lavoro ripristinato');
+
+  // 12b) aggiornamento dall'app
+  assert(await page.isVisible('#m-top') && await page.evaluate(() => !document.getElementById('btn-update').classList.contains('hidden')), 'voce Aggiorna presente');
+  await page.tap('#m-top [data-m="menu"]');
+  await page.tap('#btn-update');
+  await page.waitForTimeout(300);
+  const updTxt = await page.textContent('#modal');
+  assert(/build 3/.test(updTxt) && /build 7/.test(updTxt) && /Copia e incolla/.test(updTxt), 'aggiornamento trovato: build 3 → 7, con le novità');
+  await page.tap('#modal [data-modal="ok"]');
+  await page.waitForTimeout(200);
+  assert(/modifiche non salvate/.test(await page.textContent('#modal')), 'avviso per le modifiche non salvate prima di aggiornare');
+  await page.tap('#modal [data-modal="ok"]');
+  await page.waitForTimeout(300);
+  cl = await calls();
+  const dlc = cl.find(c => c.method === 'downloadUpdate');
+  assert(dlc && dlc.opts.url.endsWith('/android-7/OrigamiDiagrammer.apk') && dlc.opts.name === 'OrigamiDiagrammer-7.apk', 'scarica l\'APK più recente');
+  assert(/Consenti/.test(await page.textContent('#modal')), 'prima volta: richiesta del permesso di installazione');
+  await page.tap('#modal [data-modal="ok"]');
+  await page.waitForTimeout(300);
+  cl = await calls();
+  assert(cl.filter(c => c.method === 'installApk').length === 2 && cl.filter(c => c.method === 'installApk').every(c => c.opts.file === '/data/cache/updates/OrigamiDiagrammer-7.apk'), 'installazione avviata con il file scaricato');
+  assert(await page.evaluate(() => document.getElementById('modal').classList.contains('hidden')), 'finestra chiusa, conferma nella schermata di Android');
 
   // 13) orizzontale
   await page.setViewportSize({ width: 915, height: 412 }); await page.waitForTimeout(300);

@@ -139,3 +139,7 @@ input.mini { width: 56px; margin-left: 6px; }
 #ctx-menu hr { border: 0; border-top: 1px solid var(--border); margin: 4px 0; }
 html.mobile #ctx-menu button { padding: 10px 12px; }
 html.mobile #ctx-menu small { display: none; }
+
+/* aggiornamento */
+.upd-bar { height: 8px; background: #e6ebf2; border-radius: 4px; overflow: hidden; margin: 10px 0 4px; }
+#upd-fill { height: 100%; width: 0; background: var(--accent); transition: width .2s; }
