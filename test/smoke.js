@@ -454,6 +454,74 @@ function assert(cond, msg) { if (!cond) throw new Error('FALLITO: ' + msg); cons
   await page.keyboard.press('Escape');
   await page.screenshot({ path: path.join(outDir, 'screenshot.png') });
 
+  // 15) copia, taglia e incolla nel punto indicato
+  {
+    const approx = (a, b, t) => Math.abs(a - b) <= (t == null ? 1e-6 : t);
+    await page.evaluate(() => { OD.app.runCmd('addPage'); OD.app.setTool('select'); });
+    await page.keyboard.press('Escape');
+    await page.keyboard.press('l');
+    await clickAt(20, 30); await clickAt(60, 30);
+    await page.keyboard.press('Escape');
+    await page.keyboard.press('v');
+    let sh = await shapes();
+    assert(sh.length === 1 && sh[0].type === 'line', 'appunti: linea di prova');
+    // tasto destro sull'estremo (20,30): seleziona la linea e apre il menu
+    let p = await toScreen(20, 30);
+    await page.mouse.click(p.x, p.y, { button: 'right' });
+    await page.waitForTimeout(100);
+    assert(await page.isVisible('#ctx-menu'), 'menu contestuale con il tasto destro');
+    assert(await page.evaluate(() => OD.app.st.sel.size === 1), 'il tasto destro seleziona l\'oggetto');
+    await page.click('#ctx-menu [data-ctx="copy"]');
+    let cb = await page.evaluate(() => OD.app.st.clipboard);
+    assert(cb && cb.base.x === sh[0].p1.x && cb.base.y === sh[0].p1.y, 'copia con punto base agganciato all\'estremo');
+    // "Incolla qui" su un punto libero
+    p = await toScreen(100, 150);
+    await page.mouse.click(p.x, p.y, { button: 'right' });
+    await page.waitForTimeout(100);
+    await page.click('#ctx-menu [data-ctx="pasteHere"]');
+    sh = await shapes();
+    assert(sh.length === 2 && approx(sh[1].p1.x, 100, 0.5) && approx(sh[1].p1.y, 150, 0.5) && approx(sh[1].p2.x, 140, 0.5), 'incolla qui: il punto base finisce nel punto indicato');
+    // pulsante Incolla: anteprima che segue il cursore, aggancio all'estremo (60,30) della prima linea
+    await page.click('#toolbar [data-cmd="paste"]');
+    await moveTo(61, 31);
+    assert(await page.evaluate(() => !!(OD.app.st.pasting && OD.app.st.pasting.p)), 'modalità incolla con anteprima');
+    await clickAt(61, 31);
+    sh = await shapes();
+    assert(sh.length === 3 && approx(sh[2].p1.x, sh[0].p2.x, 1e-9) && approx(sh[2].p1.y, sh[0].p2.y, 1e-9), 'incolla con il clic, agganciato a un punto notevole');
+    // Esc annulla la modalità incolla
+    await page.click('#toolbar [data-cmd="paste"]');
+    await moveTo(100, 200);
+    await page.keyboard.press('Escape');
+    await clickAt(100, 200);
+    assert((await shapes()).length === 3 && !(await page.evaluate(() => OD.app.st.pasting)), 'Esc annulla l\'incolla');
+    // Ctrl+X con il cursore su un estremo, poi Ctrl+V sotto il cursore
+    await clickAt(120, 150);
+    assert(await page.evaluate(() => OD.app.st.sel.size === 1), 'seleziona la copia');
+    await moveTo(140, 150);
+    await page.keyboard.press('Control+x');
+    assert((await shapes()).length === 2, 'Ctrl+X taglia');
+    await moveTo(150, 200);
+    await page.keyboard.press('Control+v');
+    sh = await shapes();
+    assert(sh.length === 3 && approx(sh[2].p2.x, 150, 0.5) && approx(sh[2].p2.y, 200, 0.5) && approx(sh[2].p1.x, 110, 0.5), 'Ctrl+V porta il punto base sotto il cursore');
+    // Ctrl+Maiusc+V: posizione originale
+    await page.keyboard.press('Control+Shift+v');
+    sh = await shapes();
+    assert(sh.length === 4 && approx(sh[3].p1.x, 100, 0.5) && approx(sh[3].p1.y, 150, 0.5), 'Ctrl+Maiusc+V incolla nella posizione originale');
+    // incolla su un'altra pagina
+    await page.evaluate(() => OD.app.runCmd('addPage'));
+    await page.evaluate(() => OD.app.runCmd('pasteInPlace'));
+    assert((await shapes()).length === 1, 'incolla su un\'altra pagina');
+    // il tasto destro che termina un poligono non apre il menu
+    await page.keyboard.press('p');
+    await clickAt(20, 200); await clickAt(60, 200); await clickAt(40, 240);
+    p = await toScreen(40, 240);
+    await page.mouse.click(p.x, p.y, { button: 'right' });
+    await page.waitForTimeout(100);
+    assert(!(await page.isVisible('#ctx-menu')) && (await shapes()).length === 2, 'il tasto destro termina il poligono senza aprire il menu');
+    await page.keyboard.press('Escape');
+  }
+
   assert(errors.length === 0, 'nessun errore in console' + (errors.length ? ': ' + errors.join(' | ') : ''));
   await browser.close();
   console.log('\nTutti i test superati.');

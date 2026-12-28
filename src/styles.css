@@ -34,7 +34,7 @@ input[type=checkbox] { margin: 0 6px 0 0; }
 input.mini { width: 56px; margin-left: 6px; }
 
 #toolbar {
-  display: flex; align-items: center; gap: 10px; padding: 6px 10px;
+  display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; padding: 6px 10px;
   background: var(--panel); border-bottom: 1px solid var(--border);
 }
 #toolbar .brand { font-weight: 700; color: var(--accent); margin-right: 6px; }
@@ -119,7 +119,7 @@ input.mini { width: 56px; margin-left: 6px; }
 .modal-box td { padding: 3px 6px; border-bottom: 1px solid #eef0f3; vertical-align: top; }
 .modal-box td:first-child { white-space: nowrap; font-weight: 600; }
 
-#toast { position: fixed; bottom: 40px; left: 50%; transform: translateX(-50%); background: #24303d; color: #fff; padding: 8px 16px; border-radius: 8px; z-index: 20; }
+#toast { pointer-events: none; position: fixed; bottom: 40px; left: 50%; transform: translateX(-50%); background: #24303d; color: #fff; padding: 8px 16px; border-radius: 8px; z-index: 20; }
 
 /* overlay */
 .handle { fill: #fff; stroke: var(--accent); cursor: move; }
@@ -130,3 +130,12 @@ input.mini { width: 56px; margin-left: 6px; }
 #right { overflow: hidden; }
 #palette-section { flex: 0 1 auto; max-height: 46%; overflow-y: auto; }
 #props-section { flex: 1 1 0; overflow-y: auto; min-height: 120px; }
+
+/* menu contestuale degli appunti */
+#ctx-menu { position: fixed; z-index: 30; background: #fff; border: 1px solid var(--border); border-radius: 8px; padding: 4px; min-width: 250px; box-shadow: 0 8px 28px rgba(0,0,0,.22); }
+#ctx-menu button { display: flex; width: 100%; justify-content: space-between; gap: 16px; border: 0; background: transparent; text-align: left; padding: 6px 10px; }
+#ctx-menu button:hover:not(:disabled) { background: var(--accent-soft); }
+#ctx-menu small { color: var(--muted); }
+#ctx-menu hr { border: 0; border-top: 1px solid var(--border); margin: 4px 0; }
+html.mobile #ctx-menu button { padding: 10px 12px; }
+html.mobile #ctx-menu small { display: none; }

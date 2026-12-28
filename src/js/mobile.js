@@ -119,7 +119,19 @@
   const wrap = $('#canvas-wrap');
   const pts = new Map();
   let held = null, holdTimer = 0, passing = false, replaying = false, pinch = null, raf = 0;
-  const HOLD_MS = 90, MOVE_PX = 8;
+  const HOLD_MS = 90, MOVE_PX = 8, LONG_MS = 550;
+  // pressione prolungata con un dito fermo: menu contestuale (copia, taglia, incolla qui…)
+  let lp = null, lpFired = false;
+  const clearLong = () => { if (lp) { clearTimeout(lp.timer); lp = null; } };
+  function fireLong() {
+    const l = lp; lp = null;
+    if (!l || pinch || pts.size !== 1 || st.pasting) return;
+    if (st.drawing && !st.drawing.downS) return; // disegno a più tocchi in corso (es. poligono)
+    if (held) { clearTimeout(holdTimer); held = null; } else if (passing) cancelApp(l.id);
+    passing = false; lpFired = true;
+    if (navigator.vibrate) { try { navigator.vibrate(15); } catch (err) { /* ignora */ } }
+    A.showCtxMenu(l.x, l.y, l.target);
+  }
 
   function flush() {
     if (!held) return;
@@ -132,7 +144,9 @@
     try {
       // senza cursore non c'è "hover": prima si porta il punto corrente dove tocca il dito
       h.target.dispatchEvent(new PointerEvent('pointermove', Object.assign({ button: -1, buttons: 0, pressure: 0 }, init)));
-      h.target.dispatchEvent(new PointerEvent('pointerdown', Object.assign({ button: 0, buttons: 1, pressure: 0.5 }, init)));
+      // il "move" può aver ridisegnato i livelli dell'anteprima: se l'elemento toccato non c'è più, usa quello attuale
+      const t = h.target.isConnected ? h.target : (document.elementFromPoint(h.clientX, h.clientY) || svg);
+      (svg.contains(t) ? t : svg).dispatchEvent(new PointerEvent('pointerdown', Object.assign({ button: 0, buttons: 1, pressure: 0.5 }, init)));
     } finally { replaying = false; }
   }
   function cancelApp(pointerId) {
@@ -167,9 +181,13 @@
     if (pts.size === 1 && !pinch) {
       held = { target: e.target, pointerId: e.pointerId, clientX: e.clientX, clientY: e.clientY, width: e.width, height: e.height };
       holdTimer = setTimeout(flush, HOLD_MS);
+      clearLong(); lpFired = false;
+      lp = { id: e.pointerId, x: e.clientX, y: e.clientY, target: e.target, timer: setTimeout(fireLong, LONG_MS) };
       return;
     }
     // secondo dito: gesto di vista
+    clearLong();
+    if (lpFired) { lpFired = false; A.hideCtxMenu(); }
     if (held) { clearTimeout(holdTimer); held = null; }
     else if (passing) cancelApp([...pts.keys()][0]);
     passing = false;
@@ -180,6 +198,8 @@
     if (e.pointerType !== 'touch' || replaying || !pts.has(e.pointerId)) return;
     pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
     if (pinch) { e.stopPropagation(); e.preventDefault(); if (!raf) raf = requestAnimationFrame(applyPinch); return; }
+    if (lpFired) { e.stopPropagation(); return; }
+    if (lp && Math.hypot(e.clientX - lp.x, e.clientY - lp.y) > MOVE_PX) clearLong();
     if (held) {
       if (Math.hypot(e.clientX - held.clientX, e.clientY - held.clientY) > MOVE_PX) flush();
       else { e.stopPropagation(); return; }
@@ -189,6 +209,8 @@
   function endTouch(e) {
     if (e.pointerType !== 'touch' || replaying || !pts.has(e.pointerId)) return;
     pts.delete(e.pointerId);
+    clearLong();
+    if (lpFired) { e.stopPropagation(); e.preventDefault(); if (pts.size === 0) lpFired = false; return; }
     if (pinch) {
       e.stopPropagation(); e.preventDefault();
       if (pts.size === 0) { pinch = null; A.renderAll(); } else startPinch();

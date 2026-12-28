@@ -30,7 +30,7 @@ html.mobile.menu-open #m-top [data-m="menu"], html.mobile.left-open #m-top [data
 /* menu dei comandi (la barra degli strumenti desktop diventa un foglio) */
 html.mobile #toolbar {
   display: none; position: fixed; z-index: 11; left: var(--sal); top: calc(52px + var(--sat)); width: min(320px, 92vw);
-  max-height: calc(100vh - 70px - var(--sat)); overflow-y: auto; flex-direction: column; align-items: stretch; gap: 0;
+  max-height: calc(100vh - 70px - var(--sat)); overflow-y: auto; flex-direction: column; flex-wrap: nowrap; align-items: stretch; gap: 0;
   padding: 6px; border: 1px solid var(--border); border-radius: 0 0 10px 0; box-shadow: 0 8px 30px rgba(0,0,0,.22);
 }
 html.mobile.menu-open #toolbar { display: flex; }

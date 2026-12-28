@@ -71,7 +71,7 @@
     filePath: null, dirty: false, undo: [], redo: [],
     drawing: null, drag: null, pan: null, space: false,
     mouse: { w: { x: 0, y: 0 }, s: { x: 0, y: 0 }, ctrl: false, shift: false, alt: false, inside: false },
-    snapInfo: null, hoverPt: null, clipboard: null,
+    snapInfo: null, hoverPt: null, clipboard: null, pasting: null,
     newStyle: 'valley', fillMode: 'white', fillColor: '#9cc3e6', closePoly: true, textSize: 5,
     divide: { mode: 'equal', n: 2, ratio: '1/3', dist: '10', action: 'points' },
     node: null,
@@ -204,7 +204,7 @@
     let h = '';
     for (const [s] of shapes) {
       if (s.type === 'line' || s.type === 'arc' || s.type === 'bezier' || s.type === 'polygon') {
-        h += `<path data-id="${s.id}" d="${R.pathD(s)}" fill="none" stroke="transparent" stroke-width="${fmt(hitPx() * px, 4)}" pointer-events="stroke"/>`;
+        h += `<path data-id="${s.id}" d="${R.pathD(s)}" fill="none" stroke="transparent" stroke-width="${fmt(hitPx() * px, 4)}" stroke-linecap="round" stroke-linejoin="round" pointer-events="stroke"/>`;
       } else if (s.type === 'text') {
         const b = R.shapeBBox(s);
         h += `<rect data-id="${s.id}" x="${b.x}" y="${b.y}" width="${b.w}" height="${b.h}" fill="transparent" pointer-events="all"/>`;
@@ -251,6 +251,7 @@
       o += `<rect x="${b.x - m}" y="${b.y - m}" width="${b.w + 2 * m}" height="${b.h + 2 * m}" fill="none" stroke="${A}" stroke-width="${px}" stroke-dasharray="${5 * px} ${3 * px}" pointer-events="none"/>`;
     }
     o += drawingPreview(px);
+    o += pastePreview(px);
     for (const fn of EXT.overlays) o += fn(OD.X, px);
     if (st.drag && st.drag.kind === 'box') {
       const a = st.drag.start, b = st.drag.cur;
@@ -1367,21 +1368,97 @@
     }
     st.sel = new Set(ids); invalidate(); renderAll();
   }
-  function copySelection() { const sel = selectedShapes(); if (sel.length) { st.clipboard = clone(sel); toast(`Copiat${sel.length === 1 ? 'o 1 oggetto' : 'i ' + sel.length + ' oggetti'}`); } }
-  function cutSelection() { copySelection(); deleteSelection(); }
-  function paste() {
-    if (!st.clipboard || !st.clipboard.length) return;
+  // ---------------------------------------------------------------- appunti
+  // Gli oggetti copiati hanno un punto base: incollando "nel punto indicato" il punto base
+  // finisce sul punto scelto (agganciato ai punti notevoli come durante il disegno).
+  // Il punto base è il punto indicato con il menu contestuale, oppure il punto sotto il
+  // cursore con Ctrl+C / Ctrl+X, altrimenti il centro degli oggetti.
+  const snapAt = (raw, origin) => resolvePoint(raw, origin || null, null).p;
+  function copySelection(base) {
+    const sel = selectedShapes();
+    if (!sel.length) { toast('Nessun oggetto selezionato'); return false; }
+    const b = unionBBox(sel);
+    st.clipboard = { shapes: clone(sel), base: base ? G.clone(base) : { x: b.x + b.w / 2, y: b.y + b.h / 2 } };
+    toast(`Copiat${sel.length === 1 ? 'o 1 oggetto' : 'i ' + sel.length + ' oggetti'}${base ? ' (punto base indicato)' : ''}`);
+    return true;
+  }
+  function cutSelection(base) { if (copySelection(base)) deleteSelection(); }
+  const clipShapes = () => (st.clipboard && st.clipboard.shapes && st.clipboard.shapes.length ? st.clipboard.shapes : null);
+  // incolla: at = punto di destinazione del punto base; senza "at" incolla nella posizione originale
+  function pasteAt(at) {
+    const list = clipShapes(); if (!list) { toast('Gli appunti sono vuoti'); return; }
     pushHistory();
     const ids = [];
-    // se si incolla sulla stessa pagina con gli originali presenti, sposta di 5 mm
-    const sameSpot = st.clipboard.some(c => page().shapes.some(s => s.id === c.id));
-    for (const s of st.clipboard) {
+    let dx = 0, dy = 0;
+    if (at) { dx = at.x - st.clipboard.base.x; dy = at.y - st.clipboard.base.y; }
+    else if (list.some(c => page().shapes.some(s => s.id === c.id))) { dx = dy = 5; } // stessi oggetti presenti: sfalsa di 5 mm
+    for (const s of list) {
       const c = clone(s); c.id = uid();
-      if (sameSpot) G.mapShapePoints(c, p => ({ x: p.x + 5, y: p.y + 5 }));
+      if (dx || dy) G.mapShapePoints(c, p => ({ x: p.x + dx, y: p.y + dy }));
       page().shapes.push(c); ids.push(c.id);
     }
-    st.sel = new Set(ids); invalidate(); setTool('select'); st.sel = new Set(ids); renderAll();
+    st.pasting = null;
+    if (st.tool !== 'select') setTool('select');
+    st.sel = new Set(ids); invalidate(); renderAll();
   }
+  // modalità "incolla": l'anteprima segue il puntatore, un clic (o un tocco) la posa
+  function startPaste() {
+    if (!clipShapes()) { toast('Gli appunti sono vuoti'); return; }
+    if (st.drawing) st.drawing = null;
+    st.pasting = { p: null };
+    if (st.mouse.inside) st.pasting.p = snapAt(st.mouse.w, st.clipboard.base);
+    $('#status-hint').textContent = 'Incolla: clic sul punto in cui portare il punto base (Ctrl = blocca la direzione, Esc annulla)';
+    renderOverlay();
+  }
+  function cancelPaste() { st.pasting = null; st.snapInfo = null; $('#status-hint').textContent = TOOL_HINTS[st.tool] || ''; renderOverlay(); }
+  function pastePreview(px) {
+    const P = st.pasting; if (!P || !P.p || !clipShapes()) return '';
+    const dx = P.p.x - st.clipboard.base.x, dy = P.p.y - st.clipboard.base.y;
+    const ds = st.doc.settings.dashScale;
+    let g = '';
+    for (const s of clipShapes()) { const c = clone(s); G.mapShapePoints(c, p => ({ x: p.x + dx, y: p.y + dy })); g += R.shapeSVG(c, { dashScale: ds }); }
+    const r = 5 * px;
+    return `<g opacity="0.55" pointer-events="none">${g}</g><path d="M ${P.p.x - r} ${P.p.y} L ${P.p.x + r} ${P.p.y} M ${P.p.x} ${P.p.y - r} L ${P.p.x} ${P.p.y + r}" stroke="#2e7d32" stroke-width="${1.5 * px}" pointer-events="none"/><circle cx="${P.p.x}" cy="${P.p.y}" r="${2.2 * px}" fill="#2e7d32" pointer-events="none"/>`;
+  }
+  function pasteMove(raw) {
+    const r = resolvePoint(raw, st.clipboard.base, null);
+    st.pasting.p = r.p; st.snapInfo = r.snap; renderOverlay();
+  }
+  const paste = () => (st.mouse.inside ? pasteAt(snapAt(st.mouse.w)) : startPaste());
+
+  // ---------------------------------------------------------------- menu contestuale
+  function hideCtxMenu() { const m = $('#ctx-menu'); if (m) m.classList.add('hidden'); }
+  // clientX/Y: posizione sullo schermo; target: elemento sotto il puntatore (per selezionare l'oggetto)
+  function showCtxMenu(clientX, clientY, target) {
+    const r = svg.getBoundingClientRect();
+    const raw = screenToWorld(clientX - r.left, clientY - r.top);
+    const hit = target && target.closest && target.closest('[data-id]');
+    if (hit && !st.sel.has(hit.dataset.id) && findShape(hit.dataset.id)) {
+      if (st.tool !== 'select') setTool('select');
+      st.sel = new Set([hit.dataset.id]); renderCanvas(); renderProps();
+    }
+    const P = snapAt(raw);
+    const hasSel = st.sel.size > 0, hasClip = !!clipShapes();
+    let m = $('#ctx-menu');
+    if (!m) { m = document.createElement('div'); m.id = 'ctx-menu'; document.body.appendChild(m); }
+    const it = (cmd, label, key, en) => `<button data-ctx="${cmd}"${en ? '' : ' disabled'}><span>${label}</span><small>${key}</small></button>`;
+    m.innerHTML = it('copy', 'Copia (punto base qui)', 'Ctrl+C', hasSel) + it('cut', 'Taglia (punto base qui)', 'Ctrl+X', hasSel)
+      + it('pasteHere', 'Incolla qui', 'Ctrl+V', hasClip) + it('pasteInPlace', 'Incolla nella posizione originale', 'Ctrl+Maiusc+V', hasClip)
+      + '<hr>' + it('dup', 'Duplica', 'Ctrl+D', hasSel) + it('del', 'Elimina', 'Canc', hasSel) + it('all', 'Seleziona tutto', 'Ctrl+A', page().shapes.length > 0);
+    m.classList.remove('hidden');
+    const W = window.innerWidth, H = window.innerHeight, mw = m.offsetWidth, mh = m.offsetHeight;
+    m.style.left = Math.max(4, Math.min(clientX, W - mw - 4)) + 'px';
+    m.style.top = Math.max(4, Math.min(clientY, H - mh - 4)) + 'px';
+    m.onclick = (e) => {
+      const b = e.target.closest('button[data-ctx]'); if (!b || b.disabled) return;
+      hideCtxMenu();
+      ({ copy: () => copySelection(P), cut: () => cutSelection(P), pasteHere: () => pasteAt(P), pasteInPlace: () => pasteAt(null),
+        dup: () => duplicateSelection(), del: deleteSelection, all: selectAll })[b.dataset.ctx]();
+    };
+    st.snapInfo = null; renderOverlay();
+  }
+  document.addEventListener('pointerdown', (e) => { if (!e.target.closest || !e.target.closest('#ctx-menu')) hideCtxMenu(); }, true);
+  window.addEventListener('blur', hideCtxMenu);
   function reorder(dir) {
     const shapes = page().shapes;
     if (!st.sel.size) return;
@@ -1446,7 +1523,13 @@
       svg.classList.add('panning'); capture(e); e.preventDefault();
       return;
     }
+    if (st.pasting) {
+      if (e.button === 0) { capture(e); st.pasting.down = true; pasteMove(st.mouse.w); }
+      else if (e.button === 2) { st.rightConsumed = true; cancelPaste(); }
+      return;
+    }
     if (e.button === 2) {
+      st.rightConsumed = !!st.drawing;
       if (st.drawing) {
         if (st.drawing.tool === 'polygon' && st.drawing.points.length >= 2) finishPolygon(false);
         else if (st.drawing.tool === 'bezier' && st.drawing.stage >= 2) finishBezier();
@@ -1470,16 +1553,19 @@
       st.view.x = st.pan.vx + s.x - st.pan.sx; st.view.y = st.pan.vy + s.y - st.pan.sy;
       applyView(); return;
     }
+    st.mouse.inside = true;
     refreshMove();
   });
 
   function refreshMove() {
+    if (st.pasting) { pasteMove(st.mouse.w); return; }
     if (st.tool === 'select') selectMove(st.mouse.w);
     else toolMove(st.mouse.w);
   }
 
   svg.addEventListener('pointercancel', (e) => {
     if (st.pan) { st.pan = null; svg.classList.remove('panning'); return; }
+    if (st.pasting) { st.pasting.down = false; return; }
     // gesto interrotto (es. secondo dito sullo schermo): annulla il tratto appena iniziato
     if (st.drawing && st.drawing.downS) { st.drawing = null; st.snapInfo = null; renderOverlay(); return; }
     if (st.tool === 'select') selectUp(); else { toolUp(); renderOverlay(); }
@@ -1487,11 +1573,18 @@
   svg.addEventListener('pointerup', (e) => {
     updateMods(e);
     if (st.pan) { st.pan = null; svg.classList.remove('panning'); return; }
+    if (st.pasting) {
+      if (e.button === 0 && st.pasting.down) { pasteMove(st.mouse.w); pasteAt(st.pasting.p); }
+      return;
+    }
     if (e.button !== 0) return;
     if (st.tool === 'select') selectUp();
     else { toolUp(); renderOverlay(); }
   });
-  svg.addEventListener('pointerleave', () => { if (!st.drag && !st.drawing) { st.snapInfo = null; renderOverlay(); } });
+  svg.addEventListener('pointerleave', () => {
+    st.mouse.inside = false;
+    if (!st.drag && !st.drawing && !st.pasting) { st.snapInfo = null; renderOverlay(); }
+  });
 
   svg.addEventListener('dblclick', (e) => {
     if (st.tool === 'polygon' && st.drawing) {
@@ -1518,7 +1611,14 @@
     }
   });
 
-  svg.addEventListener('contextmenu', (e) => e.preventDefault());
+  svg.addEventListener('contextmenu', (e) => {
+    e.preventDefault();
+    // il tasto destro termina il disegno in corso; altrimenti apre il menu degli appunti
+    // (sui dispositivi touch il menu si apre con la pressione prolungata, gestita in mobile.js)
+    const consumed = st.rightConsumed; st.rightConsumed = false;
+    if (consumed || st.drawing || st.pasting || st.touch || e.pointerType === 'touch') return;
+    showCtxMenu(e.clientX, e.clientY, e.target);
+  });
 
   svg.addEventListener('wheel', (e) => {
     e.preventDefault();
@@ -1551,7 +1651,8 @@
       };
       if (map[key]) { e.preventDefault(); map[key](); return; }
       if (isTyping()) return;
-      const map2 = { c: copySelection, x: cutSelection, v: paste, d: () => duplicateSelection(), a: selectAll };
+      const here = () => (st.mouse.inside ? snapAt(st.mouse.w) : null);
+      const map2 = { c: () => copySelection(here()), x: () => cutSelection(here()), v: () => (e.shiftKey ? pasteAt(null) : paste()), d: () => duplicateSelection(), a: selectAll };
       if (map2[key]) { e.preventDefault(); map2[key](); }
       return;
     }
@@ -1560,6 +1661,8 @@
     if (k === ' ') { st.space = true; e.preventDefault(); return; }
     if (k === 'Escape') {
       if (!$('#modal').classList.contains('hidden')) { closeModal(false); return; }
+      if ($('#ctx-menu') && !$('#ctx-menu').classList.contains('hidden')) { hideCtxMenu(); return; }
+      if (st.pasting) { cancelPaste(); return; }
       if (st.drawing) { st.drawing = null; renderOverlay(); }
       else if (st.tool !== 'select') setTool('select');
       else { st.sel.clear(); renderCanvas(); renderProps(); }
@@ -2301,6 +2404,7 @@
       ['⌀ (pulsante)', 'Disattiva l\'aggancio: equivale ad Alt'],
       ['✓ / ✕ / cestino', 'Termina (Invio) / annulla (Esc) / elimina (Canc)'],
       ['Opzioni / Simboli', 'Aprono i pannelli laterali: opzioni dello strumento, aggancio, simboli e proprietà'],
+      ['Pressione prolungata', 'Menu: copia, taglia, incolla nel punto indicato, duplica, elimina'],
       ['Tasto Indietro', 'Chiude pannelli e finestre; dalla schermata principale esce dall\'app']
     ] : [];
     const rows = touchRows.concat([
@@ -2313,7 +2417,9 @@
       ['Maiusc + clic', 'Aggiungi / togli dalla selezione'],
       ['Canc', 'Elimina la selezione'],
       ['Frecce', 'Sposta di 1 mm (Maiusc 5 mm, Alt 0,1 mm)'],
-      ['Ctrl+C / X / V / D', 'Copia / taglia / incolla / duplica (si può incollare su un\'altra pagina)'],
+      ['Ctrl+C / X / V / D', 'Copia / taglia / incolla / duplica (si può incollare su un\'altra pagina). Il punto sotto il cursore al momento della copia è il punto base; Ctrl+V lo porta sotto il cursore (con aggancio)'],
+      ['Tasto destro', 'Menu: copia o taglia con il punto base nel punto indicato, incolla qui, incolla nella posizione originale (Ctrl+Maiusc+V)'],
+      ['Pulsante Incolla', 'L\'anteprima segue il puntatore: clic per posarla nel punto voluto (Ctrl blocca la direzione, Esc annulla)'],
       ['Ctrl+Z / Ctrl+Y', 'Annulla / ripeti'],
       ['Ctrl+S / Ctrl+O / Ctrl+N', 'Salva / apri / nuovo progetto'],
       ['Ctrl+E / Ctrl+Maiusc+E', 'Esporta SVG pagina / multipagina'],
@@ -2336,6 +2442,7 @@
   const CMDS = {
     new: newProject, open: openProject, save: () => saveProject(false), saveAs: () => saveProject(true),
     exportPage, exportMulti: exportMultiDialog, exportPdf: exportPdfDialog, undo, redo,
+    copy: () => copySelection(), cut: () => cutSelection(), paste: startPaste, pasteInPlace: () => pasteAt(null),
     zoomIn: () => { const r = svg.getBoundingClientRect(); zoomAt(1.25, r.width / 2, r.height / 2); },
     zoomOut: () => { const r = svg.getBoundingClientRect(); zoomAt(0.8, r.width / 2, r.height / 2); },
     zoomFit, help: showHelp,
@@ -2392,6 +2499,6 @@
 
   // Interfaccia minima per test automatici e debug
   window.OD.app = { st, settings, setTool, renderAll, exportPage: () => R.exportPage(st.doc, page()), exportMulti: (m) => R.exportMulti(st.doc, m), pdfHtml: (all) => R.pdfHtml(st.doc, all === false ? [page()] : st.doc.pages), loadFromText, zoomFit, runCmd, ext: EXT,
-    zoomAt, applyView, refreshMove, closeModal, confirmDialog, toast, isDirty: () => st.dirty, docJson: () => JSON.stringify(st.doc),
+    zoomAt, applyView, refreshMove, showCtxMenu, hideCtxMenu, closeModal, confirmDialog, toast, isDirty: () => st.dirty, docJson: () => JSON.stringify(st.doc),
     restoreDoc: (text) => { loadFromText(text, null); markDirty(true); }, svg };
 })();

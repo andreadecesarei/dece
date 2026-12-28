@@ -113,6 +113,32 @@ function assert(cond, msg) { if (!cond) throw new Error('FALLITO: ' + msg); cons
   s = await shapes();
   assert(s.length === 5 && s[4].type === 'symbol' && !(await page.evaluate(() => document.documentElement.classList.contains('right-open'))), 'simbolo posato e pannello chiuso');
 
+  // 7b) pressione prolungata: menu contestuale, copia con punto base e incolla nel punto indicato
+  const longPress = async (p) => { await touch('touchStart', [p]); await page.waitForTimeout(700); await touch('touchEnd', []); await page.waitForTimeout(150); };
+  await page.tap('#m-tools button[data-tool="select"]');
+  const n0 = (await shapes()).length;
+  const ln = (await shapes()).find(x => x.type === 'line' && Math.abs(x.p1.y - 100) < 1);
+  await longPress(await toScreen(ln.p1.x, ln.p1.y));
+  assert(await page.isVisible('#ctx-menu'), 'pressione prolungata: menu contestuale');
+  assert(await page.evaluate((id) => OD.app.st.sel.has(id) && OD.app.st.sel.size === 1, ln.id), 'pressione prolungata seleziona la linea');
+  assert((await shapes()).length === n0 && !(await page.evaluate(() => OD.app.st.drag)), 'la pressione prolungata non sposta nulla');
+  await page.tap('#ctx-menu [data-ctx="copy"]');
+  let cb = await page.evaluate(() => OD.app.st.clipboard);
+  assert(cb.base.x === ln.p1.x && cb.base.y === ln.p1.y, 'copia con punto base sull\'estremo toccato');
+  await longPress(await toScreen(60, 260));
+  await page.tap('#ctx-menu [data-ctx="pasteHere"]');
+  let sh = await shapes();
+  let pc = sh[sh.length - 1];
+  assert(sh.length === n0 + 1 && Math.abs(pc.p1.x - 60) < 1 && Math.abs(pc.p1.y - 260) < 1, 'incolla qui con la pressione prolungata');
+  // menu ☰ → Incolla, poi un tocco sull'estremo della linea incollata
+  await page.tap('#m-top [data-m="menu"]');
+  await page.tap('#toolbar [data-cmd="paste"]');
+  assert(await page.evaluate(() => !!OD.app.st.pasting), 'modalità incolla dal menu');
+  await tap(await toScreen(pc.p1.x + 1, pc.p1.y + 1)); // (lontano dai pulsanti rotondi a destra)
+  sh = await shapes();
+  const pd = sh[sh.length - 1];
+  assert(sh.length === n0 + 2 && pd.p1.x === pc.p1.x && pd.p1.y === pc.p1.y && pd.id !== pc.id, 'incolla con un tocco, agganciato all\'estremo');
+
   // 8) salvataggio tramite il selettore di sistema, poi risalvataggio sullo stesso file
   await page.tap('#m-top [data-m="menu"]');
   assert(await page.isVisible('#toolbar [data-cmd="save"]'), 'menu dei comandi aperto');

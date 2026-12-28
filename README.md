@@ -82,7 +82,10 @@ Editor per Windows per disegnare **diagrammi origami** ed esportarli in **SVG** 
 | Alt (tenuto) | Disattiva aggancio |
 | Canc / Frecce | Elimina / sposta (Maiusc 5 mm, Alt 0,1 mm) |
 | Ctrl+Z / Ctrl+Y | Annulla / ripeti |
-| Ctrl+C / X / V / D | Copia / taglia / incolla / duplica |
+| Ctrl+C / X / V / D | Copia / taglia / incolla / duplica: il punto sotto il cursore al momento della copia è il punto base, Ctrl+V lo porta sotto il cursore (con aggancio) |
+| Ctrl+Maiusc+V | Incolla nella posizione originale |
+| Tasto destro | Menu: copia o taglia con il punto base nel punto indicato, incolla qui, duplica, elimina |
+| Pulsante Incolla | L'anteprima segue il puntatore: clic per posarla nel punto voluto (Ctrl blocca la direzione, Esc annulla) |
 | Ctrl+S / Ctrl+O / Ctrl+N | Salva / apri / nuovo |
 | Ctrl+E / Ctrl+Maiusc+E | Esporta SVG pagina / multipagina |
 | Ctrl+P | Esporta PDF |
@@ -98,6 +101,8 @@ La stessa applicazione gira su smartphone e tablet Android (8.0 o successivo) co
 - **un dito** usa lo strumento attivo (trascinare oppure toccare due punti); **due dita** spostano e ingrandiscono la vista;
 - i pulsanti rotondi sul disegno sostituiscono la tastiera: **∠** blocco angolo (Ctrl), **⊕** selezione multipla (Maiusc),
   **⌀** senza aggancio (Alt), **✓** termina (Invio), **✕** annulla (Esc), **cestino** elimina (Canc);
+- **pressione prolungata** sul disegno: menu per copiare o tagliare con il punto base nel punto toccato, incollare qui,
+  duplicare ed eliminare; **☰ → Incolla** mostra l'anteprima che si posa con un tocco (agganciata ai punti notevoli);
 - maniglie e tolleranze di selezione più grandi quando si usa il dito;
 - i file si salvano e si aprono con il selettore di Android (memoria del telefono, Drive, ecc.); "Salva" riscrive lo stesso file;
 - **PDF**: si apre la finestra di stampa di Android, dove si sceglie **Salva come PDF** (vettoriale, formato della pagina del diagramma);
