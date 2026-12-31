@@ -27,6 +27,12 @@ Editor per Windows per disegnare **diagrammi origami** ed esportarli in **SVG** 
   - **Spezza qui** (al nodo selezionato), **Spezza a tutti i nodi**, **Elimina nodo** (Canc).
   - Sugli archi e sulle Bézier, il nodo divide la curva in due curve.
   - Lo strumento Dividi ha l'azione **Nodi**: inserisce nodi nei punti di divisione (parti uguali, rapporto, distanza).
+- **Cerchio** (`E`): clic sul centro e poi sul raggio (si aggancia a punti e intersezioni); maniglie per centro e
+  raggio, raggio/diametro e riempimento nelle proprietà. **Ritaglia dentro il cerchio**: taglia lungo il cerchio carta,
+  pieghe, spezzate e altri cerchi e toglie ciò che sta fuori (con solo il cerchio selezionato agisce su tutto il riquadro
+  del passo, altrimenti sugli oggetti selezionati).
+- **Ridimensiona**: con più oggetti selezionati compaiono maniglie agli angoli del gruppo per ridimensionarlo in
+  proporzione dall'angolo opposto (Alt = dal centro); nelle proprietà 50%, −10%, +10%, 200% o una percentuale a scelta.
 - **Strumento Bisettrice** (`I`), con tre modalità:
   - **Angolo**: punto, vertice, punto → bisettrice dal vertice;
   - **Due linee**: due linee o lati → bisettrice dell'angolo dalla parte cliccata; se sono parallele, la piega a metà tra le due;
@@ -78,7 +84,7 @@ Editor per Windows per disegnare **diagrammi origami** ed esportarli in **SVG** 
 
 | Tasto | Azione |
 |---|---|
-| V L C B R P N D I K T | Seleziona, Linea, Arco, Bézier, Rettangolo, Poligono, Nodo, Dividi, Bisettrice, Punto, Testo |
+| V L C B R E P N D I K T | Seleziona, Linea, Arco, Bézier, Rettangolo, Cerchio, Poligono, Nodo, Dividi, Bisettrice, Punto, Testo |
 | Q G O X F S Z | Misura, Costruisci (assiomi), Coniglio, Taglia/Estendi, Piega lembo, Riquadro, Dettaglio |
 | M | Inverti valle ↔ monte nella selezione |
 | Ctrl+I / Ctrl+G | Importa immagine o SVG / Esporta PNG |

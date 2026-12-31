@@ -887,6 +887,101 @@
     x.renderCanvas(); x.renderProps(); x.scheduleThumbs();
     x.toast(n ? `Invertite ${n} pieghe (valle ↔ monte)` : 'Nessuna piega a valle o a monte nella selezione');
   };
+  // ------------------------------------------------------------------
+  // RITAGLIA DENTRO IL CERCHIO: taglia lungo il cerchio e tiene solo la parte interna
+  // ------------------------------------------------------------------
+  function circleParams(s, C) {
+    // parametri dove la curva attraversa il cerchio (campionamento + bisezione)
+    const g = (t) => G.dist(G.shapePoint(s, t), C.c) - C.r, N = 256, out = [];
+    let t0 = 0, g0 = g(0);
+    for (let i = 1; i <= N; i++) {
+      const t1 = i / N, g1 = g(t1);
+      if (g0 === 0) out.push(t0);
+      else if (g0 * g1 < 0) {
+        let a = t0, b = t1, ga = g0;
+        for (let k = 0; k < 50; k++) { const m = (a + b) / 2, gm = g(m); if (ga * gm <= 0) b = m; else { a = m; ga = gm; } }
+        out.push((a + b) / 2);
+      }
+      t0 = t1; g0 = g1;
+    }
+    return out.filter(t => t > 1e-7 && t < 1 - 1e-7);
+  }
+  function circleArcParams(s, C) {
+    // archi di un altro cerchio: angoli d'intersezione
+    const d = G.dist(s.c, C.c);
+    if (d >= s.r + C.r || d <= Math.abs(s.r - C.r) || d < 1e-9) return null;
+    const a = (s.r * s.r - C.r * C.r + d * d) / (2 * d), base = Math.atan2(C.c.y - s.c.y, C.c.x - s.c.x), h = Math.acos(Math.max(-1, Math.min(1, a / s.r)));
+    return [base - h, base + h];
+  }
+  ext.cmds.clipCircle = () => {
+    const x = X(), sel = x.selectedShapes();
+    const circles = sel.filter(s => s.type === 'circle');
+    if (!circles.length) { x.toast('Seleziona un cerchio'); return; }
+    // il cerchio di taglio è l'ultimo selezionato tra i cerchi (di solito l'unico)
+    const C = circles[circles.length - 1];
+    const inside = (p) => G.dist(p, C.c) <= C.r + 1e-7;
+    const fr = x.page().shapes.find(f => f.type === 'frame' && frameContains(f, C));
+    let targets = sel.length > 1 ? sel.filter(s => s !== C) : x.page().shapes.filter(s => s !== C && (fr ? frameContains(fr, s) : true));
+    targets = targets.filter(s => !['frame', 'detail', 'image'].includes(s.type));
+    if (!targets.length) { x.toast('Niente da ritagliare'); return; }
+    // poligono che approssima il cerchio (convesso, orientato), per ritagliare la carta
+    const N = 128, cp = [];
+    for (let i = 0; i < N; i++) { const a = 2 * Math.PI * i / N; cp.push({ x: C.c.x + C.r * Math.cos(a), y: C.c.y + C.r * Math.sin(a) }); }
+    const repl = new Map();
+    let changed = 0;
+    for (const s of targets) {
+      if (s.type === 'polygon' && s.closed) {
+        if (s.points.every(inside)) continue;
+        let pts = s.points;
+        for (let i = 0; i < N && pts.length >= 3; i++) {
+          const L = G.lineThrough(cp[i], cp[(i + 1) % N]);
+          pts = G.clipClosed(pts, L, G.sideOf(L, C.c) > 0 ? 1 : -1);
+        }
+        const o = Object.assign(x.clone(s), { points: pts }); delete o.grid;
+        repl.set(s.id, pts.length >= 3 && Math.abs(polyArea(pts)) > 1e-6 ? [o] : []); changed++;
+      } else if (G.isCurve(s)) {
+        const ts = circleParams(s, C);
+        if (!ts.length) { if (!inside(G.shapePoint(s, 0.5))) { repl.set(s.id, []); changed++; } continue; }
+        const keep = G.splitShape(x.clone(s), ts).filter(p => inside(G.shapePoint(p, 0.5))).map(p => Object.assign(p, { id: x.uid() }));
+        repl.set(s.id, keep); changed++;
+      } else if (s.type === 'polygon') {
+        const groups = [];
+        for (let i = 0; i < s.points.length - 1; i++) {
+          const seg = { type: 'line', p1: s.points[i], p2: s.points[i + 1] };
+          for (const p of G.splitShape(JSON.parse(JSON.stringify(seg)), circleParams(seg, C))) {
+            if (!inside(G.shapePoint(p, 0.5))) { groups.push(null); continue; }
+            const g = groups[groups.length - 1];
+            if (g && G.dist(g[g.length - 1], p.p1) < 1e-7) g.push(p.p2); else groups.push([p.p1, p.p2]);
+          }
+        }
+        const keep = groups.filter(Boolean).map(g => Object.assign(x.clone(s), { id: x.uid(), points: g, closed: false }));
+        if (keep.length === 1 && keep[0].points.length === s.points.length) continue;
+        repl.set(s.id, keep); changed++;
+      } else if (s.type === 'circle') {
+        if (G.dist(s.c, C.c) + s.r <= C.r + 1e-7) continue;
+        const ang = circleArcParams(s, C);
+        if (!ang) { if (G.dist(s.c, C.c) + C.r > s.r + 1e-7 || !inside(s.c)) { repl.set(s.id, []); changed++; } continue; }
+        // la parte del cerchio interna a C, come arco
+        const P = (a) => ({ x: s.c.x + s.r * Math.cos(a), y: s.c.y + s.r * Math.sin(a) });
+        let [a0, a1] = ang; if (!inside(P((a0 + a1) / 2))) a1 -= 2 * Math.PI;
+        const arc = { type: 'arc', id: x.uid(), p1: P(a0), p2: P(a1), bulge: 0, style: x.clone(s.style || R.makeStyle('edge')) };
+        arc.bulge = G.bulgeFromPoint(arc.p1, arc.p2, P((a0 + a1) / 2));
+        repl.set(s.id, [arc]); changed++;
+      } else if (s.type === 'dim') {
+        const kp = G.shapeKeyPoints(s);
+        if (!kp.every(inside)) { repl.set(s.id, []); changed++; }
+      } else if (s.x != null && !inside({ x: s.x, y: s.y })) { repl.set(s.id, []); changed++; }
+    }
+    if (!changed) { x.toast('Tutto è già dentro il cerchio'); return; }
+    x.pushHistory();
+    const pg = x.page(), out = [];
+    for (const s of pg.shapes) { if (repl.has(s.id)) out.push(...repl.get(s.id)); else out.push(s); }
+    pg.shapes = out;
+    x.st.sel = new Set([C.id]);
+    x.invalidate(); x.renderAll();
+    x.toast(`Ritagliati ${changed} oggetti dentro il cerchio`);
+  };
+
   ext.cmds.invertSide = () => {
     const x = X(), sel = x.selectedShapes().filter(s => s.type === 'polygon' && s.closed);
     if (!sel.length) { x.toast('Seleziona una o più forme di carta'); return; }

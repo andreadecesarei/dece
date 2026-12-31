@@ -524,6 +524,47 @@ function assert(cond, msg) { if (!cond) throw new Error('FALLITO: ' + msg); cons
     assert((await shapes()).find(o => o.id === 'y1').symbol === 'fold-unfold', 'cambio di simbolo annullabile');
   }
 
+  // 14c) cerchio, ritaglio dentro il cerchio, ridimensiona il gruppo
+  {
+    await page.evaluate(() => {
+      const st = OD.app.st, R = OD.R; OD.app.runCmd('addPage');
+      const sh = st.doc.pages[st.pageIdx].shapes;
+      sh.push({ id: 'cq', type: 'polygon', closed: true, fill: '#ffffff', style: R.makeStyle('edge'), points: [{ x: 20, y: 20 }, { x: 120, y: 20 }, { x: 120, y: 120 }, { x: 20, y: 120 }] });
+      sh.push({ id: 'cd', type: 'line', p1: { x: 20, y: 120 }, p2: { x: 120, y: 20 }, style: R.makeStyle('valley') });
+      sh.push({ id: 'cs', type: 'symbol', symbol: 'valley-arrow', x: 28, y: 28, rotation: 0, scale: 1, flipX: false, color: '#000000', width: 0.35, fill: '#ffffff', params: {} });
+      st.sel.clear(); OD.app.renderAll();
+    });
+    await page.keyboard.press('e');
+    await clickAt(70, 70); await moveTo(100, 70); await clickAt(100, 70);
+    let sh = await shapes();
+    const c = sh.find(o => o.type === 'circle');
+    assert(c && Math.abs(c.r - 30) < 0.05 && c.c.x === 70, 'cerchio disegnato con centro e raggio (aggancio al punto)');
+    await page.keyboard.press('v'); await clickAt(100, 70);
+    assert(await page.evaluate((id) => OD.app.st.sel.has(id), c.id), 'cerchio selezionabile cliccando il bordo');
+    await page.click('#props button[data-cmd="clipCircle"]');
+    sh = await shapes();
+    const paper = sh.find(o => o.type === 'polygon');
+    assert(paper && paper.points.every(q => Math.hypot(q.x - 70, q.y - 70) <= c.r + 1e-6), 'ritaglio: la carta resta solo dentro il cerchio');
+    const dl = sh.find(o => o.type === 'line');
+    assert(dl && Math.abs(Math.hypot(dl.p1.x - 70, dl.p1.y - 70) - c.r) < 1e-4 && Math.abs(Math.hypot(dl.p2.x - 70, dl.p2.y - 70) - c.r) < 1e-4, 'ritaglio: la piega tagliata sul bordo del cerchio');
+    assert(!sh.some(o => o.type === 'symbol'), 'ritaglio: tolto il simbolo fuori dal cerchio');
+    await page.keyboard.press('Control+z');
+    assert((await shapes()).length === 4, 'ritaglio annullabile');
+    // ridimensiona il gruppo con la maniglia d'angolo (dall'angolo opposto)
+    await page.evaluate(() => { const st = OD.app.st; st.sel = new Set(OD.app.st.doc.pages[st.pageIdx].shapes.filter(s => s.type !== 'symbol').map(s => s.id)); OD.app.renderAll(); });
+    const h = await page.locator('[data-handle="g2"]').boundingBox();
+    const z = await page.evaluate(() => OD.app.st.view.zoom);
+    await page.mouse.move(h.x + h.width / 2, h.y + h.height / 2); await page.mouse.down();
+    await page.mouse.move(h.x + h.width / 2 + 100 * z, h.y + h.height / 2 + 100 * z, { steps: 5 }); await page.mouse.up();
+    sh = await shapes();
+    const pq = sh.find(o => o.type === 'polygon'), cc = sh.find(o => o.type === 'circle');
+    assert(Math.abs(pq.points[0].x - 20) < 1.5 && Math.abs(pq.points[2].x - 220) < 3 && Math.abs(cc.r - 60) < 2, 'gruppo ridimensionato in proporzione dall\'angolo opposto');
+    await page.click('#props button[data-scale="0.5"]');
+    sh = await shapes();
+    assert(Math.abs(sh.find(o => o.type === 'circle').r - cc.r / 2) < 1e-6, 'ridimensiona al 50% dal pannello');
+    await page.keyboard.press('Escape');
+  }
+
   // 15) copia, taglia e incolla nel punto indicato
   {
     const approx = (a, b, t) => Math.abs(a - b) <= (t == null ? 1e-6 : t);

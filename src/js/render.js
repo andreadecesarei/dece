@@ -108,6 +108,10 @@
         return `M ${P(s.p1)} A ${f(g.r)} ${f(g.r)} 0 ${g.large} ${g.sweep} ${P(s.p2)}`;
       }
       case 'bezier': return `M ${P(s.p1)} C ${P(s.c1)} ${P(s.c2)} ${P(s.p2)}`;
+      case 'circle': {
+        const a = { x: s.c.x + s.r, y: s.c.y }, b = { x: s.c.x - s.r, y: s.c.y };
+        return `M ${P(a)} A ${f(s.r)} ${f(s.r)} 0 1 1 ${P(b)} A ${f(s.r)} ${f(s.r)} 0 1 1 ${P(a)} Z`;
+      }
       case 'polygon': {
         if (!s.points.length) return '';
         let d = `M ${P(s.points[0])}`;
@@ -160,10 +164,10 @@
     const dashScale = opts.dashScale || 1;
     const idAttr = opts.withIds ? ` data-sid="${s.id}"` : '';
     switch (s.type) {
-      case 'line': case 'arc': case 'bezier': case 'polygon': {
+      case 'line': case 'arc': case 'bezier': case 'polygon': case 'circle': {
         const st = s.style || R.makeStyle('edge');
         let fill = 'none';
-        if (s.type === 'polygon' && s.closed && s.fill && s.fill !== 'none') fill = s.fill;
+        if (((s.type === 'polygon' && s.closed) || s.type === 'circle') && s.fill && s.fill !== 'none') fill = s.fill;
         let out = '';
         if (fill === 'hatch') {
           out += `<path d="${R.pathD(s)}" fill="#ffffff" stroke="none"/>`;
@@ -171,7 +175,7 @@
         } else if (fill !== 'none') out += `<path d="${R.pathD(s)}" fill="${esc(fill)}" stroke="none"/>`;
         out += `<path d="${R.pathD(s)}" ${R.strokeAttrs(st, dashScale)}/>`;
         const size = st.arrowSize || 3;
-        const open = s.type !== 'polygon' || !s.closed;
+        const open = s.type !== 'circle' && (s.type !== 'polygon' || !s.closed);
         if (open && ((st.arrowStart && st.arrowStart !== 'none') || (st.arrowEnd && st.arrowEnd !== 'none'))) {
           const e = endDirs(s, size);
           if (e) {
@@ -361,6 +365,7 @@
   // Riquadro di ingombro approssimato di una forma
   R.shapeBBox = (s) => {
     let pts = [];
+    if (s.type === 'circle') return { x: s.c.x - s.r, y: s.c.y - s.r, w: 2 * s.r, h: 2 * s.r };
     if (s.type === 'line' || s.type === 'polygon' || s.type === 'arc' || s.type === 'bezier') {
       pts = G.shapePolyline(s, 32);
     } else if (s.type === 'text') {

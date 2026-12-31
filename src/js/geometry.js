@@ -207,7 +207,9 @@
   };
 
   // Polilinea di approssimazione (per snap, intersezioni, lunghezze)
+  G.circleQuadrants = (s) => [{ x: s.c.x + s.r, y: s.c.y }, { x: s.c.x, y: s.c.y - s.r }, { x: s.c.x - s.r, y: s.c.y }, { x: s.c.x, y: s.c.y + s.r }];
   G.shapePolyline = (s, n) => {
+    if (s.type === 'circle') { const N = Math.max(48, n || 96), out = []; for (let i = 0; i <= N; i++) { const a = 2 * Math.PI * i / N; out.push({ x: s.c.x + s.r * Math.cos(a), y: s.c.y + s.r * Math.sin(a) }); } return out; }
     if (s.type === 'line') return [s.p1, s.p2];
     if (s.type === 'polygon') return s.closed ? [...s.points, s.points[0]] : s.points.slice();
     if (s.type === 'arc' || s.type === 'bezier') {
@@ -245,6 +247,10 @@
 
   // Punto più vicino su una forma (ritorna anche t / indice lato)
   G.nearestOnShape = (s, p) => {
+    if (s.type === 'circle') {
+      const v = G.sub(p, s.c), l = G.len(v) || 1, q = G.add(s.c, G.mul(v, s.r / l));
+      return { p: q, t: ((Math.atan2(v.y, v.x) / (2 * Math.PI)) + 1) % 1, d: Math.abs(l - s.r) };
+    }
     if (s.type === 'line') { const r = G.nearestOnSeg(p, s.p1, s.p2); return { p: r.p, t: r.t, d: r.d }; }
     if (s.type === 'polygon') {
       const pts = G.shapePolyline(s);
@@ -321,6 +327,7 @@
 
   // ---------- Trasformazioni ----------
   G.mapShapePoints = (s, f) => {
+    if (s.type === 'circle') { const c = f(s.c), q = f({ x: s.c.x + s.r, y: s.c.y }); s.c = c; s.r = G.dist(c, q); return; }
     for (const k of ['p1', 'p2', 'c1', 'c2', 'v', 'a', 'b', 's', 't']) if (s[k] && typeof s[k] === 'object') s[k] = f(s[k]);
     if (s.points) s.points = s.points.map(f);
     if (s.type === 'symbol' || s.type === 'text' || s.type === 'point') {
@@ -341,6 +348,7 @@
       case 'dim': return s.kind === 'ang' ? [s.v, s.a, s.b] : [s.p1, s.p2];
       case 'frame': case 'image': return [s.p, { x: s.p.x + s.w, y: s.p.y }, { x: s.p.x, y: s.p.y + s.h }, { x: s.p.x + s.w, y: s.p.y + s.h }];
       case 'detail': return [s.s, s.t];
+      case 'circle': return [s.c, ...G.circleQuadrants(s)];
       default: return [{ x: s.x, y: s.y }];
     }
   };

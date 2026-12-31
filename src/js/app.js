@@ -198,12 +198,12 @@
 
   function renderHit() {
     const px = 1 / st.view.zoom;
-    const rank = { image: -2, frame: -1, polygon: 0, line: 1, arc: 1, bezier: 1, detail: 1, dim: 2, text: 2, symbol: 3, point: 4 };
+    const rank = { image: -2, frame: -1, polygon: 0, circle: 0.5, line: 1, arc: 1, bezier: 1, detail: 1, dim: 2, text: 2, symbol: 3, point: 4 };
     const shapes = page().shapes.map((s, i) => [s, i]).sort((a, b) => ((rank[a[0].type] || 0) - (rank[b[0].type] || 0)) || (a[1] - b[1]));
     const sw10 = fmt(hitPx() * px, 4);
     let h = '';
     for (const [s] of shapes) {
-      if (s.type === 'line' || s.type === 'arc' || s.type === 'bezier' || s.type === 'polygon') {
+      if (s.type === 'line' || s.type === 'arc' || s.type === 'bezier' || s.type === 'polygon' || s.type === 'circle') {
         h += `<path data-id="${s.id}" d="${R.pathD(s)}" fill="none" stroke="transparent" stroke-width="${fmt(hitPx() * px, 4)}" stroke-linecap="round" stroke-linejoin="round" pointer-events="stroke"/>`;
       } else if (s.type === 'text') {
         const b = R.shapeBBox(s);
@@ -238,7 +238,7 @@
     let o = '';
     const sel = selectedShapes();
     for (const s of sel) {
-      if (G.isCurve(s) || s.type === 'polygon') {
+      if (G.isCurve(s) || s.type === 'polygon' || s.type === 'circle') {
         o += `<path d="${R.pathD(s)}" fill="none" stroke="${A}" stroke-opacity="0.45" stroke-width="${fmt(4 * px, 4)}" pointer-events="none"/>`;
       } else {
         const b = R.shapeBBox(s), m = 2 * px;
@@ -249,6 +249,11 @@
     if (sel.length > 1) {
       const b = unionBBox(sel), m = 3 * px;
       o += `<rect x="${b.x - m}" y="${b.y - m}" width="${b.w + 2 * m}" height="${b.h + 2 * m}" fill="none" stroke="${A}" stroke-width="${px}" stroke-dasharray="${5 * px} ${3 * px}" pointer-events="none"/>`;
+      // maniglie agli angoli per ridimensionare il gruppo (in proporzione)
+      if (st.tool === 'select' && !st.pasting) {
+        const hp = px * hs();
+        groupCorners(b, m).forEach((q, i) => { o += `<rect class="handle scale" data-handle="g${i}" x="${q.x - 4.5 * hp}" y="${q.y - 4.5 * hp}" width="${9 * hp}" height="${9 * hp}" stroke-width="${1.3 * hp}"/>`; });
+      }
     }
     o += drawingPreview(px);
     o += pastePreview(px);
@@ -273,6 +278,30 @@
     return kind.split('+').map(k => SNAP_LABELS[k] || k).join(' + ');
   }
 
+  const groupCorners = (b, m) => [{ x: b.x - m, y: b.y - m }, { x: b.x + b.w + m, y: b.y - m }, { x: b.x + b.w + m, y: b.y + b.h + m }, { x: b.x - m, y: b.y + b.h + m }];
+  // Ridimensiona una forma rispetto all'origine o del fattore k (in proporzione)
+  function scaleShape(s, o, k) {
+    const f = (p) => ({ x: o.x + (p.x - o.x) * k, y: o.y + (p.y - o.y) * k });
+    if (s.type === 'frame' || s.type === 'image') {
+      const c = f({ x: s.p.x + s.w / 2, y: s.p.y + s.h / 2 }); s.w *= k; s.h *= k; s.p = { x: c.x - s.w / 2, y: c.y - s.h / 2 };
+      return s;
+    }
+    G.mapShapePoints(s, f);
+    if (s.type === 'symbol') s.scale = fmt((s.scale || 1) * k, 4);
+    else if (s.type === 'text') s.size = fmt((s.size || 5) * k, 3);
+    else if (s.type === 'detail') { s.sr *= k; s.tr *= k; }
+    else if (s.type === 'dim') { if (s.off != null) s.off *= k; if (s.r != null) s.r *= k; }
+    return s;
+  }
+  function scaleSelection(k, origin) {
+    const sel = selectedShapes();
+    if (!sel.length || !(k > 0)) return;
+    pushHistory();
+    const b = unionBBox(sel), o = origin || { x: b.x + b.w / 2, y: b.y + b.h / 2 };
+    for (const s of sel) scaleShape(s, o, k);
+    invalidate(); renderAll(); scheduleThumbs(); markDirty();
+  }
+
   function handlesFor(s, px) {
     px = px * hs();
     const sq = (key, p, cls) => `<rect class="handle ${cls || ''}" data-handle="${key}" x="${p.x - 4 * px}" y="${p.y - 4 * px}" width="${8 * px}" height="${8 * px}" stroke-width="${1.3 * px}"/>`;
@@ -294,6 +323,9 @@
       }
       case 'frame': case 'image':
         rectCorners(s).forEach((p, i) => { o += sq('k' + i, p); });
+        break;
+      case 'circle':
+        o += ci('c', s.c) + sq('r', { x: s.c.x + s.r, y: s.c.y });
         break;
       case 'detail':
         o += ci('s', s.s) + sq('sr', { x: s.s.x + s.sr, y: s.s.y }) + ci('t', s.t) + sq('tr', { x: s.t.x + s.tr, y: s.t.y });
@@ -366,6 +398,13 @@
             segs.push({ a: pl[i], b: pl[i + 1], id: s.id + ':' + i });
             pts.push({ p: G.lerp(pl[i], pl[i + 1], 0.5), kind: 'mid' });
           }
+          break;
+        }
+        case 'circle': {
+          pts.push({ p: s.c, kind: 'point' });
+          G.circleQuadrants(s).forEach(p => pts.push({ p, kind: 'end' }));
+          const pl = G.shapePolyline(s, 96);
+          for (let i = 0; i < pl.length - 1; i++) segs.push({ a: pl[i], b: pl[i + 1], id: s.id });
           break;
         }
         case 'point': pts.push({ p: { x: s.x, y: s.y }, kind: 'point' }); break;
@@ -467,6 +506,7 @@
     { id: 'arc', label: 'Arco', key: 'C', icon: '<path d="M4 19 Q12 -1 20 19" fill="none" stroke="currentColor" stroke-width="2"/>' },
     { id: 'bezier', label: 'Bézier', key: 'B', icon: '<path d="M3 19 C 7 3, 15 23, 21 5" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="7" cy="3" r="1.6" fill="currentColor"/><circle cx="15" cy="23" r="1.6" fill="currentColor"/>' },
     { id: 'rect', label: 'Rettangolo', key: 'R', icon: '<rect x="4" y="5" width="16" height="14" fill="none" stroke="currentColor" stroke-width="2"/>' },
+    { id: 'circle', label: 'Cerchio', key: 'E', icon: '<circle cx="12" cy="12" r="8" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="12" cy="12" r="1.4" fill="currentColor"/>' },
     { id: 'polygon', label: 'Poligono', key: 'P', icon: '<path d="M12 3 L21 12 L12 21 L3 12 Z" fill="none" stroke="currentColor" stroke-width="2"/>' },
     { id: 'divide', label: 'Dividi', key: 'D', icon: '<path d="M3 12 L21 12" stroke="currentColor" stroke-width="2"/><circle cx="9" cy="12" r="2.4" fill="#d0342c"/><circle cx="15" cy="12" r="2.4" fill="#d0342c"/>' },
     { id: 'point', label: 'Punto', key: 'K', icon: '<path d="M12 4 L12 20 M4 12 L20 12" stroke="currentColor" stroke-width="1.5"/><circle cx="12" cy="12" r="3" fill="#d0342c"/>' },
@@ -547,6 +587,7 @@
           thin(d.p1, d.c1) + thin(d.p2, d.c2) + dot(d.p1) + dot(d.p2) + dot(d.c1, '#c98a00') + dot(d.c2, '#c98a00');
       }
       case 'rect': return pv(rectShape(d.p1, d.p2));
+      case 'circle': return (d.r > 1e-6 ? pv(circleShape(d.c, d.r)) : '') + thin(d.c, d.p) + dot(d.c);
       case 'polygon': {
         const pts = d.points.concat([d.cur]);
         let o = pv({ type: 'polygon', points: pts, closed: false, style: R.makeStyle(st.closePoly ? 'edge' : st.newStyle) });
@@ -591,6 +632,12 @@
     return '';
   }
 
+  function circleShape(c, r) { return { type: 'circle', c: G.clone(c), r, fill: 'none', style: R.makeStyle('edge') }; }
+  function finishCircle() {
+    const d = st.drawing; st.drawing = null;
+    if (d && d.r > 1e-6) { pushHistory(); addShape(circleShape(d.c, d.r)); scheduleThumbs(); }
+    renderCanvas();
+  }
   function rectShape(a, b) {
     return {
       type: 'polygon', closed: true, fill: polygonFill(), style: R.makeStyle('edge'),
@@ -973,6 +1020,11 @@
         else finishRect();
         break;
       }
+      case 'circle': {
+        if (!d) { const r = resolvePoint(raw, null); st.drawing = { tool: 'circle', c: r.p, p: r.p, r: 0, downS: st.mouse.s }; }
+        else finishCircle();
+        break;
+      }
       case 'polygon': {
         if (!d) { const r = resolvePoint(raw, null); st.drawing = { tool: 'polygon', points: [r.p], cur: r.p }; }
         else {
@@ -1026,7 +1078,7 @@
     st.snapInfo = null;
     setMeasure('');
     if (!d) {
-      if (['line', 'arc', 'bezier', 'rect', 'polygon', 'point', 'text'].includes(st.tool)) {
+      if (['line', 'arc', 'bezier', 'rect', 'circle', 'polygon', 'point', 'text'].includes(st.tool)) {
         const r = resolvePoint(raw, null);
         st.snapInfo = r.snap;
       } else if (st.tool === 'node') {
@@ -1056,6 +1108,7 @@
     }
     switch (d.tool) {
       case 'line': { const r = resolvePoint(raw, d.p1); d.p2 = r.p; st.snapInfo = r.snap; setMeasure(measureText(d.p1, d.p2)); break; }
+      case 'circle': { const r = resolvePoint(raw, d.c); d.p = r.p; d.r = G.dist(d.c, r.p); st.snapInfo = r.snap; setMeasure(`Raggio ${fmt(d.r, 2)} mm · diametro ${fmt(2 * d.r, 2)} mm`); break; }
       case 'rect': {
         let r = resolvePoint(raw, null), p = r.p;
         if (st.mouse.ctrl) {
@@ -1110,6 +1163,7 @@
     if (!dragged) return;
     if (d.tool === 'line') finishLine();
     else if (d.tool === 'rect') finishRect();
+    else if (d.tool === 'circle') finishCircle();
     else if (d.tool === 'arc' && d.stage === 1) d.stage = 2;
     else if (d.tool === 'bezier' && d.stage === 1) { d.stage = 2; d.c1 = G.lerp(d.p1, d.p2, 1 / 3); d.c2 = G.lerp(d.p1, d.p2, 2 / 3); }
   }
@@ -1192,6 +1246,12 @@
   function selectDown(e, raw) {
     const hEl = e.target.closest && e.target.closest('[data-handle]');
     const sel = selectedShapes();
+    if (hEl && hEl.dataset.handle[0] === 'g' && sel.length > 1) {
+      const b = unionBBox(sel), i = parseInt(hEl.dataset.handle.slice(1), 10), cs = groupCorners(b, 0);
+      const origs = {}; for (const o of sel) origs[o.id] = clone(o);
+      st.drag = { kind: 'scale', corner: cs[i], opp: cs[(i + 2) % 4], center: { x: b.x + b.w / 2, y: b.y + b.h / 2 }, origs, pushed: false };
+      return;
+    }
     if (hEl && sel.length === 1) {
       st.drag = { kind: 'handle', key: hEl.dataset.handle, id: sel[0].id, orig: clone(sel[0]), pushed: false };
       const k = hEl.dataset.handle;
@@ -1251,6 +1311,19 @@
       renderCanvas();
       return;
     }
+    if (dr.kind === 'scale') {
+      // Alt (o il tasto alt su mobile) = dal centro; altrimenti dall'angolo opposto
+      const o = st.mouse.alt ? dr.center : dr.opp;
+      const d0 = G.dist(dr.corner, o);
+      if (d0 < 1e-9) return;
+      const v = G.sub(dr.corner, o), k = Math.max(0.01, G.dot(G.sub(raw, o), v) / (d0 * d0));
+      if (!dr.pushed) { pushHistory(); dr.pushed = true; }
+      const shapes = page().shapes;
+      for (let i = 0; i < shapes.length; i++) { const or = dr.origs[shapes[i].id]; if (or) shapes[i] = scaleShape(clone(or), o, k); }
+      setMeasure(`Scala ${fmt(k * 100, 1)} %`);
+      invalidate(); renderCanvas();
+      return;
+    }
     if (dr.kind === 'handle') {
       if (!dr.pushed) { pushHistory(); dr.pushed = true; }
       dragHandle(dr, raw);
@@ -1300,6 +1373,10 @@
       s.p = { x: Math.min(p.x, opp.x), y: Math.min(p.y, opp.y) };
       s.w = Math.max(1, Math.abs(p.x - opp.x)); s.h = Math.max(1, Math.abs(p.y - opp.y));
       setMeasure(`${fmt(s.w, 2)} × ${fmt(s.h, 2)} mm`);
+    } else if (s.type === 'circle') {
+      if (key === 'c') { const r = resolvePoint(raw, null, excl); s.c = r.p; st.snapInfo = r.snap; }
+      else { const r = resolvePoint(raw, s.c, excl); s.r = Math.max(0.2, G.dist(s.c, r.p)); st.snapInfo = r.snap; }
+      setMeasure(`Raggio ${fmt(s.r, 2)} mm`);
     } else if (s.type === 'detail') {
       if (key === 's' || key === 't') { const r = resolvePoint(raw, null, excl); s[key] = r.p; st.snapInfo = r.snap; }
       else if (key === 'sr') { s.sr = Math.max(0.5, G.dist(s.s, raw)); s.tr = s.sr * (o.tr / o.sr); }
@@ -1919,6 +1996,8 @@
     const withStyle = sel.filter(s => s.style);
     if (withStyle.length === sel.length) h += styleControls(sel);
     if (withStyle.length) h += `<div class="btn-row"><button data-cmd="invertVM" title="Scambia valle e monte (M)">⇄ Valle ↔ Monte</button></div>`;
+    h += `<div class="sub">Ridimensiona</div><div class="btn-row scale-row"><button data-scale="0.5">50%</button><button data-scale="0.9">−10%</button><button data-scale="1.1">+10%</button><button data-scale="2">200%</button><input type="number" id="scale-pct" value="100" min="1" step="5" title="Percentuale"><button data-scale="custom" title="Applica la percentuale">%</button></div>`;
+    if (sel.some(s => s.type === 'circle') && sel.length > 1) h += `<div class="btn-row"><button data-cmd="clipCircle" title="Taglia gli oggetti selezionati lungo il cerchio e tiene solo la parte interna">◯ Ritaglia dentro il cerchio</button></div>`;
     if (sel.some(s => s.type === 'polygon' && s.closed && s.fill && s.fill !== 'none')) h += `<div class="btn-row"><button data-cmd="invertSide" title="Scambia lato bianco e lato colorato">◐ Bianco ↔ Colorato</button></div>`;
     if (sel.length === 1) {
       const s = sel[0];
@@ -1936,6 +2015,15 @@
       } else if (s.type === 'bezier') {
         h += xy('Inizio', 'p1', s.p1) + xy('Controllo 1', 'c1', s.c1) + xy('Controllo 2', 'c2', s.c2) + xy('Fine', 'p2', s.p2);
         h += `<div class="btn-row"><button data-cmd="reverse">Inverti verso</button></div>`;
+      } else if (s.type === 'circle') {
+        const fm = !s.fill || s.fill === 'none' ? 'none' : s.fill === 'hatch' ? 'hatch' : s.fill.toLowerCase() === '#ffffff' ? 'white' : 'color';
+        h += xy('Centro', 'c', s.c);
+        h += row('Raggio (mm)', numIn('r', s.r, 0.5, 'min="0.1"'));
+        h += row('Diametro (mm)', numIn('_diam', 2 * s.r, 0.5, 'min="0.2"'));
+        h += row('Riempimento', `<select data-k="_fill" data-rerender="1">${opt('none', 'Nessuno', fm)}${opt('white', 'Bianco', fm)}${opt('color', 'Colore', fm)}${opt('hatch', 'Retinato (lato colorato)', fm)}</select>`);
+        if (fm === 'color') h += row('Colore', `<input type="color" data-k="fill" value="${s.fill}">`);
+        h += `<div class="btn-row"><button data-cmd="clipCircle" title="Taglia lungo il cerchio tutto ciò che lo attraversa e tiene solo la parte interna">◯ Ritaglia dentro il cerchio</button></div>`;
+        h += `<p class="hint">Ritaglia: con solo il cerchio selezionato agisce su tutto il riquadro del passo che lo contiene (o sulla pagina) e toglie ciò che sta fuori; con altri oggetti selezionati, solo su quelli. Si annulla con Ctrl+Z.</p>`;
       } else if (s.type === 'polygon') {
         const fm = !s.fill || s.fill === 'none' ? 'none' : s.fill.toLowerCase() === '#ffffff' ? 'white' : 'color';
         h += `<div class="sub">${s.closed ? 'Carta' : 'Nodi'}</div>`;
@@ -2098,7 +2186,9 @@
     if (k === '_length' && s.type === 'line') { if (v <= 0) return; s.p2 = G.add(s.p1, G.mul(G.dirFromDisp(G.dispAngle(s.p1, s.p2)), v)); return; }
     if (k === '_angle' && s.type === 'line') { const L = G.dist(s.p1, s.p2); s.p2 = G.add(s.p1, G.mul(G.dirFromDisp(v), L)); return; }
     if (k === '_span' && s.type === 'arc') { const sp = Math.max(-359, Math.min(359, v)); s.bulge = G.bulgeForSpan(G.rad(sp)); return; }
-    if (k === '_fill' && s.type === 'polygon') { s.fill = v === 'none' ? 'none' : v === 'white' ? '#ffffff' : v === 'hatch' ? 'hatch' : (s.fill && s.fill !== 'none' && s.fill !== 'hatch' && s.fill.toLowerCase() !== '#ffffff' ? s.fill : st.fillColor); return; }
+    if (k === 'r' && s.type === 'circle') { if (v > 0) s.r = v; return; }
+    if (k === '_diam' && s.type === 'circle') { if (v > 0) s.r = v / 2; return; }
+    if (k === '_fill' && (s.type === 'polygon' || s.type === 'circle')) { s.fill = v === 'none' ? 'none' : v === 'white' ? '#ffffff' : v === 'hatch' ? 'hatch' : (s.fill && s.fill !== 'none' && s.fill !== 'hatch' && s.fill.toLowerCase() !== '#ffffff' ? s.fill : st.fillColor); return; }
     if (k === '_gridN' || k === '_gridDiag' || k === '_gridRays') {
       if (s.type !== 'polygon') return;
       s.grid = Object.assign({ n: 0, diag: false, rays: false }, s.grid || {});
@@ -2169,7 +2259,8 @@
   });
   propsBox.addEventListener('focusout', () => { propSession = false; });
   propsBox.addEventListener('click', (e) => {
-    const b = e.target.closest('button[data-cmd], button[data-preset], button[data-swap-sym]'); if (!b) return;
+    const b = e.target.closest('button[data-cmd], button[data-preset], button[data-swap-sym], button[data-scale]'); if (!b) return;
+    if (b.dataset.scale) { const k = b.dataset.scale === 'custom' ? (parseFloat(($('#scale-pct') || {}).value) || 100) / 100 : parseFloat(b.dataset.scale); if (k > 0 && k !== 1) scaleSelection(k); return; }
     if (b.dataset.preset) applyPreset(b.dataset.preset);
     else if (b.dataset.swapSym) swapSymbol(b.dataset.swapSym);
     else runCmd(b.dataset.cmd);
@@ -2542,6 +2633,6 @@
 
   // Interfaccia minima per test automatici e debug
   window.OD.app = { st, settings, setTool, renderAll, exportPage: () => R.exportPage(st.doc, page()), exportMulti: (m) => R.exportMulti(st.doc, m), pdfHtml: (all) => R.pdfHtml(st.doc, all === false ? [page()] : st.doc.pages), loadFromText, zoomFit, runCmd, ext: EXT,
-    zoomAt, applyView, refreshMove, showCtxMenu, hideCtxMenu, applyPreset, swapSymbol, presetChips, symbolChips, closeModal, confirmDialog, toast, isDirty: () => st.dirty, docJson: () => JSON.stringify(st.doc),
+    zoomAt, applyView, refreshMove, showCtxMenu, hideCtxMenu, scaleSelection, scaleShape, applyPreset, swapSymbol, presetChips, symbolChips, closeModal, confirmDialog, toast, isDirty: () => st.dirty, docJson: () => JSON.stringify(st.doc),
     restoreDoc: (text) => { loadFromText(text, null); markDirty(true); }, svg };
 })();
