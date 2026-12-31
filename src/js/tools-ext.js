@@ -414,7 +414,147 @@
   // ------------------------------------------------------------------
   // PIEGA IL LEMBO (F): ritaglia lungo la piega e ribalta la parte scelta
   // ------------------------------------------------------------------
-  const flap = { action: 'fold', swap: true };
+  const flap = { action: 'fold', swap: true, part: 'region' };
+
+  // ---- regione del lembo: la faccia delimitata dai bordi della carta e dalla piega che contiene il punto
+  const isEdgeShape = (s) => s.style && s.style.preset === 'edge';
+  function flapBoundary(x, L, frame) {
+    const segs = [];
+    const addPoly = (pts) => { for (let i = 0; i < pts.length - 1; i++) if (G.dist(pts[i], pts[i + 1]) > 1e-9) segs.push([pts[i], pts[i + 1]]); };
+    for (const s of x.page().shapes) {
+      if (frame && !frameContains(frame, s)) continue;
+      if (s.type === 'polygon' && s.closed) { if (isEdgeShape(s) || (s.fill && s.fill !== 'none')) addPoly(G.shapePolyline(s)); }
+      else if ((s.type === 'polygon' || G.isCurve(s)) && isEdgeShape(s)) addPoly(G.shapePolyline(s, 32));
+    }
+    // la piega, prolungata oltre i bordi
+    segs.push([G.add(L.p, G.mul(L.d, -1e4)), G.add(L.p, G.mul(L.d, 1e4))]);
+    return segs;
+  }
+  function flapRegion(x, L, frame, p) {
+    const segs = flapBoundary(x, L, frame);
+    // spezza i segmenti nelle intersezioni e costruisce il grafo planare
+    const cuts = segs.map(() => [0, 1]);
+    for (let i = 0; i < segs.length; i++) for (let j = i + 1; j < segs.length; j++) {
+      const h = G.segIntersect(segs[i][0], segs[i][1], segs[j][0], segs[j][1]);
+      if (h) { cuts[i].push(h.t); cuts[j].push(h.u); }
+    }
+    const V = [], key = new Map(), adj = [];
+    const vid = (q) => {
+      const k = Math.round(q.x * 1e4) + ',' + Math.round(q.y * 1e4);
+      if (!key.has(k)) { key.set(k, V.length); V.push(q); adj.push([]); }
+      return key.get(k);
+    };
+    const E = [];
+    segs.forEach(([a, b], i) => {
+      const ts = [...new Set(cuts[i].map(t => Math.min(1, Math.max(0, t))))].sort((u, v) => u - v);
+      for (let k = 0; k < ts.length - 1; k++) {
+        const u = vid(G.lerp(a, b, ts[k])), v = vid(G.lerp(a, b, ts[k + 1]));
+        if (u === v || adj[u].includes(v)) continue;
+        adj[u].push(v); adj[v].push(u); E.push([u, v]);
+      }
+    });
+    const ang = (u, v) => Math.atan2(V[v].y - V[u].y, V[v].x - V[u].x);
+    // il prossimo lato tiene la faccia a sinistra (svolta più stretta verso sinistra)
+    const next = (u, v) => {
+      const r = ang(v, u); let best = null, bd = Infinity;
+      for (const w of adj[v]) {
+        let d = r - ang(v, w); while (d <= 1e-12) d += 2 * Math.PI; if (w === u) d = 2 * Math.PI + 1;
+        if (d < bd) { bd = d; best = w; }
+      }
+      return best;
+    };
+    const dir = G.norm({ x: 1, y: 0.3183 });
+    const hits = [];
+    for (const [u, v] of E) { const h = G.raySegIntersect(p, dir, V[u], V[v]); if (h) hits.push({ t: h.t, u, v }); }
+    hits.sort((a, b) => a.t - b.t);
+    for (const h of hits.slice(0, 40)) {
+      let a = h.u, b = h.v;
+      if (G.cross(G.sub(V[b], V[a]), G.sub(p, V[a])) < 0) [a, b] = [b, a];
+      const cyc = [a]; let u = a, v = b, ok = false;
+      for (let n = 0; n < 4000; n++) {
+        cyc.push(v);
+        const w = next(u, v); u = v; v = w;
+        if (u === a && v === b) { ok = true; break; }
+      }
+      if (!ok) continue;
+      cyc.pop();
+      const pts = cyc.map(i => V[i]);
+      if (polyArea(pts) > 1e-6 && pointInPoly(p, pts)) return pts;
+    }
+    return null;
+  }
+  function pointInPoly(p, pts) {
+    let inn = false;
+    for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) {
+      const a = pts[i], b = pts[j];
+      if ((a.y > p.y) !== (b.y > p.y) && p.x < (b.x - a.x) * (p.y - a.y) / (b.y - a.y) + a.x) inn = !inn;
+    }
+    return inn;
+  }
+  function onPolyBoundary(p, pts, eps) {
+    for (let i = 0; i < pts.length; i++) if (G.dist(p, G.nearestOnSeg(p, pts[i], pts[(i + 1) % pts.length]).p) < eps) return true;
+    return false;
+  }
+  // Lembo come regione: si sposta solo ciò che sta nella faccia F
+  function flapRegionPlan(x, L, foldId, sgn, frame, F, scope) {
+    const remove = new Set(), keepRepl = new Map(), moved = [];
+    const inF = (q) => Math.abs(G.sideOf(L, q)) > 1e-6 && (pointInPoly(q, F) || onPolyBoundary(q, F, 1e-4));
+    const aF = Math.abs(polyArea(F)), cF = F.reduce((a, q) => ({ x: a.x + q.x / F.length, y: a.y + q.y / F.length }), { x: 0, y: 0 });
+    const inner = pointInPoly(cF, F) ? cF : null;
+    const flipped = (o) => { reflectShape(o, L); if (flap.swap && o.type === 'polygon' && o.closed) swapSide(o); return o; };
+    const paper = scope.filter(s => s.type === 'polygon' && s.closed && pointInPoly(inner || F[0], s.points));
+    const top = paper[paper.length - 1];
+    for (const s of scope) {
+      if (s.type === 'polygon' && s.closed) {
+        if (!paper.includes(s)) { if (s.points.every(inF)) { remove.add(s.id); moved.push(flipped(Object.assign(x.clone(s), { id: x.uid() }))); } continue; }
+        const half = G.clipClosed(s.points, L, sgn);
+        if (half.length >= 3 && Math.abs(Math.abs(polyArea(half)) - aF) < Math.max(1e-4, aF * 1e-4)) {
+          // il lembo è tutta la parte di questo poligono oltre la piega: si taglia come prima
+          const keep = G.clipClosed(s.points, L, -sgn);
+          if (keep.length >= 3 && Math.abs(polyArea(keep)) > 1e-6) keepRepl.set(s.id, [Object.assign(x.clone(s), { points: keep })]); else remove.add(s.id);
+          moved.push(flipped(Object.assign(x.clone(s), { id: x.uid(), points: half })));
+        } else if (s === top) {
+          // lembo dentro la carta (delimitato da bordi interni): sotto resta lo strato inferiore
+          moved.push(flipped(Object.assign(x.clone(s), { id: x.uid(), points: F.map(G.clone) })));
+        }
+        continue;
+      }
+      if (s.type === 'polygon' || G.isCurve(s)) {
+        const curves = s.type === 'polygon' ? s.points.slice(0, -1).map((q, i) => ({ type: 'line', p1: q, p2: s.points[i + 1] })) : [s];
+        const pieces = [];
+        for (const c of curves) {
+          const ts = G.curveLineParams(c, L);
+          for (let i = 0; i < F.length; i++) {
+            const a = F[i], b = F[(i + 1) % F.length];
+            for (const t of G.curveLineParams(c, G.lineThrough(a, b))) { const q = G.shapePoint(c, t); if (G.dist(q, G.nearestOnSeg(q, a, b).p) < 1e-6) ts.push(t); }
+          }
+          const tt = ts.filter(t => t > 1e-6 && t < 1 - 1e-6).sort((u, v) => u - v).filter((t, i, arr) => !i || t - arr[i - 1] > 1e-6);
+          const parts = G.splitShape(JSON.parse(JSON.stringify(c)), tt).map(pc => ({ pc, mv: inF(G.shapePoint(pc, 0.5)) }));
+          // i tratti consecutivi che restano (o si spostano) insieme non vanno spezzati
+          for (const q of parts) {
+            const last = pieces[pieces.length - 1];
+            if (last && last.c === c && last.mv === q.mv && c.type === 'line') last.pc.p2 = q.pc.p2;
+            else pieces.push(Object.assign(q, { c }));
+          }
+        }
+        if (!pieces.some(q => q.mv)) continue;
+        const keepS = [], out = [];
+        if (s.type === 'polygon') {
+          // spezzata aperta: i tratti consecutivi con la stessa sorte restano un'unica spezzata
+          for (const q of pieces) {
+            const g = out[out.length - 1];
+            if (g && g.mv === q.mv && G.dist(g.pts[g.pts.length - 1], q.pc.p1) < 1e-6) g.pts.push(q.pc.p2);
+            else out.push({ mv: q.mv, pts: [q.pc.p1, q.pc.p2] });
+          }
+          for (const g of out) { const o = Object.assign(x.clone(s), { id: x.uid(), points: g.pts, closed: false }); if (g.mv) moved.push(flipped(o)); else keepS.push(o); }
+        } else for (const q of pieces) { const o = Object.assign(x.clone(s), q.pc, { id: x.uid() }); if (q.mv) moved.push(flipped(o)); else keepS.push(o); }
+        keepRepl.set(s.id, keepS);
+        continue;
+      }
+      if (s.x != null && inF({ x: s.x, y: s.y })) { remove.add(s.id); moved.push(flipped(Object.assign(x.clone(s), { id: x.uid() }))); }
+    }
+    return { remove, keepRepl, moved, region: F };
+  }
   // Se la piega è dentro un riquadro del passo, il lembo riguarda solo gli oggetti di quel riquadro
   function flapScope(x, foldId, frame) {
     const sel = x.st.sel.size ? x.selectedShapes() : x.page().shapes;
@@ -423,8 +563,12 @@
       .filter(s => !frame || frameContains(frame, s));
   }
   // Calcola le forme risultanti (senza modificare il documento)
-  function flapPlan(x, L, foldId, sgn, frame) {
+  function flapPlan(x, L, foldId, sgn, frame, at) {
     const scope = flapScope(x, foldId, frame);
+    if (flap.action === 'fold' && flap.part === 'region' && at) {
+      const F = flapRegion(x, L, frame, at);
+      if (F) return flapRegionPlan(x, L, foldId, sgn, frame, F, scope);
+    }
     const remove = new Set(), keepRepl = new Map(), moved = [];
     const sideOfPt = (p) => G.sideOf(L, p) * sgn;
     for (const s0 of scope) {
@@ -491,11 +635,12 @@
   register({
     id: 'flap', label: 'Piega lembo', key: 'F', keepSel: true,
     icon: '<path d="M3 3 L21 3 L21 21 L3 21 Z" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M3 21 L21 3" stroke="#2f6fde" stroke-width="1.6" stroke-dasharray="3 2"/><path d="M3 3 L21 3 L3 21 Z" fill="#9cc3e6" stroke="currentColor" stroke-width="1"/>',
-    hint: 'Piega un lembo: clic sulla linea di piega, poi clic dalla parte da ribaltare. Agisce solo sul riquadro del passo in cui si trova la piega (e, se c\'è, sulla selezione al suo interno).',
+    hint: 'Piega un lembo: clic sulla linea di piega, poi clic dentro il lembo (si evidenzia l\'area chiusa dal bordo della carta e dalla piega). Agisce solo sul riquadro del passo in cui si trova la piega (e, se c\'è, sulla selezione al suo interno).',
     options: (x) => `<h3>Piega il lembo</h3>` + seg3('flap-act', [['fold', 'Piega', 'Taglia lungo la piega e ribalta la parte scelta'], ['mirror', 'Copia', 'Aggiunge una copia specchiata'], ['move', 'Ribalta', 'Specchia gli oggetti senza tagliarli']], flap.action, 'fact') +
+      (flap.action === 'fold' ? `<h3 style="margin-top:8px">Parte da piegare</h3>` + seg3('flap-part', [['region', 'Regione', 'Solo l\'area chiusa dal bordo della carta e dalla piega, dove clicchi'], ['side', 'Tutto il lato', 'Tutto ciò che sta da quella parte della piega']], flap.part, 'fpart') : '') +
       `<label class="check"><input type="checkbox" data-opt="fswap" ${flap.swap ? 'checked' : ''}> Inverti lato bianco / colorato</label>
-      <p class="hint">Oggetti interessati: ${x.st.sel.size ? `<b>${x.st.sel.size} selezionati</b>, ` : ''}solo quelli del <b>riquadro del passo</b> in cui si trova la piega (tutta la pagina se non è in un riquadro). 1) clic sulla piega (linea o lato)  2) clic dalla parte del lembo.</p>`,
-    onClick: (x, b) => { if (b.dataset.fact) { flap.action = b.dataset.fact; return true; } },
+      <p class="hint">Oggetti interessati: ${x.st.sel.size ? `<b>${x.st.sel.size} selezionati</b>, ` : ''}solo quelli del <b>riquadro del passo</b> in cui si trova la piega (tutta la pagina se non è in un riquadro). 1) clic sulla piega (linea o lato)  2) clic ${flap.action === 'fold' && flap.part === 'region' ? 'dentro il lembo: si evidenzia l\'area chiusa dal bordo della carta (poligoni e linee "Bordo carta") e dalla piega; con oggetti selezionati si piegano solo quelli' : 'dalla parte del lembo'}.</p>`,
+    onClick: (x, b) => { if (b.dataset.fact) { flap.action = b.dataset.fact; return true; } if (b.dataset.fpart) { flap.part = b.dataset.fpart; return true; } },
     onInput: (x, el) => { if (el.dataset.opt === 'fswap') flap.swap = el.checked; },
     move: (x, raw) => {
       const d = x.st.drawing && x.st.drawing.tool === 'flap' ? x.st.drawing : (x.st.drawing = { tool: 'flap' });
@@ -503,8 +648,8 @@
       if (!d.L) { d.hover = pickAt('line', raw); d.plan = null; x.setMeasure('Scegli la linea di piega'); }
       else {
         d.side = flapSide(d, raw);
-        d.plan = flapPlan(x, d.L, d.foldId, d.side, d.frame);
-        x.setMeasure(`${d.plan.moved.length + d.plan.keepRepl.size} oggetti interessati${d.frame ? ' nel ' + frameName(x, d.frame) : ''} · clic per confermare`);
+        d.plan = flapPlan(x, d.L, d.foldId, d.side, d.frame, raw);
+        x.setMeasure(`${d.plan.region ? 'Regione evidenziata · ' : ''}${d.plan.moved.length + d.plan.keepRepl.size} oggetti interessati${d.frame ? ' nel ' + frameName(x, d.frame) : ''} · clic per confermare`);
       }
       x.renderOverlay();
     },
@@ -517,7 +662,7 @@
         d.frame = frameAt(x, k.q || raw) || frameAt(x, raw);
         return;
       }
-      const plan = flapPlan(x, d.L, d.foldId, flapSide(d, raw), d.frame);
+      const plan = flapPlan(x, d.L, d.foldId, flapSide(d, raw), d.frame, raw);
       x.st.drawing = { tool: 'flap' };
       if (!plan.moved.length && !plan.keepRepl.size) { x.toast('Niente da piegare da quella parte'); x.renderOverlay(); return; }
       x.pushHistory();
@@ -536,6 +681,7 @@
       let o = '';
       if (!d.L) return d.hover ? drawPick(d.hover, px, h, true) : '';
       if (d.frame) { const f = d.frame, m = 1.5 * px; o += `<rect x="${f.p.x - m}" y="${f.p.y - m}" width="${f.w + 2 * m}" height="${f.h + 2 * m}" fill="#2f6fde" fill-opacity="0.04" stroke="#2f6fde" stroke-width="${2 * px}" stroke-dasharray="${6 * px} ${3 * px}" pointer-events="none"/>`; }
+      if (d.plan && d.plan.region) o += `<polygon points="${d.plan.region.map(q => `${R.f(q.x)},${R.f(q.y)}`).join(' ')}" fill="#2f6fde" fill-opacity="0.28" stroke="#2f6fde" stroke-width="${2.5 * px}" pointer-events="none"/>`;
       o += drawPick(d.fold, px, h, false);
       if (d.plan) for (const s of d.plan.moved.concat(...d.plan.keepRepl.values())) {
         if (s.type === 'polygon' || G.isCurve(s)) o += `<path d="${R.pathD(s)}" fill="${s.type === 'polygon' && s.closed && s.fill && s.fill !== 'none' ? '#2f6fde' : 'none'}" fill-opacity="0.12" stroke="#2f6fde" stroke-opacity="0.7" stroke-width="${1.5 * px}" pointer-events="none"/>`;

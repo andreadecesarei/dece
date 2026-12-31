@@ -406,6 +406,26 @@ function assert(cond, msg) { if (!cond) throw new Error('FALLITO: ' + msg); cons
   // rimuove la pagina di prova (i riquadri sono numerati in tutto il documento)
   await page.evaluate(() => { const st = OD.app.st; st.doc.pages.splice(st.pageIdx, 1); st.pageIdx = st.doc.pages.length - 1; st.sel.clear(); OD.app.renderAll(); });
 
+  // e3) lembo come regione delimitata da un bordo interno
+  await freshPage();
+  await page.evaluate(() => {
+    const R = OD.R, sh = OD.X.page().shapes; sh.length = 0;
+    sh.push({ id: 'sq', type: 'polygon', closed: true, fill: '#ffffff', style: R.makeStyle('edge'), points: [{ x: 20, y: 20 }, { x: 120, y: 20 }, { x: 120, y: 120 }, { x: 20, y: 120 }] });
+    sh.push({ id: 'e1', type: 'line', p1: { x: 50, y: 20 }, p2: { x: 50, y: 120 }, style: R.makeStyle('edge') });
+    sh.push({ id: 'h1', type: 'line', p1: { x: 20, y: 30 }, p2: { x: 120, y: 30 }, style: R.makeStyle('valley') });
+    sh.push({ id: 'dg', type: 'line', p1: { x: 20, y: 120 }, p2: { x: 120, y: 20 }, style: R.makeStyle('crease') });
+    OD.X.renderAll();
+  });
+  await page.keyboard.press('f');
+  await clickAt(70, 70); await moveTo(30, 45);
+  assert(/Regione evidenziata/.test(await page.textContent('#status-measure')) && await page.evaluate(() => !!document.querySelector('#overlay polygon[fill="#2f6fde"], svg polygon[fill="#2f6fde"]')), 'lembo: regione evidenziata sotto il cursore');
+  await clickAt(30, 45);
+  s = await shapes();
+  const fl = s.find(o => o.type === 'polygon' && o.fill !== '#ffffff');
+  assert(fl && fl.points.length === 4 && fl.points.every(q => q.x + q.y >= 140 - 1e-6) && approx(Math.abs(fl.points.reduce((a, q, i, P) => a + q.x * P[(i + 1) % P.length].y - P[(i + 1) % P.length].x * q.y, 0) / 2), 2550, 1e-3), 'lembo: ribaltata solo la regione tra il bordo interno e la piega');
+  assert(s.find(o => o.id === 'sq') && s.filter(o => o.type === 'line' && approx(o.p1.y, 30) && approx(o.p2.y, 30)).length === 1, 'lembo: la carta sotto e la parte di linea fuori dal lembo restano');
+  await page.keyboard.press('Escape'); await page.keyboard.press('Escape');
+
   // f) Riquadri, numerazione, copia nel passo successivo, dettaglio
   await freshPage();
   await page.evaluate(() => { OD.X.page().shapes = []; OD.X.runCmd('framesFromLayout'); });

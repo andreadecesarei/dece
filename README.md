@@ -43,7 +43,10 @@ Editor per Windows per disegnare **diagrammi origami** ed esportarli in **SVG** 
 - **Piega di coniglio** (`O`): tre vertici → tre valli all'incentro e una piega a monte perpendicolare al lato scelto.
 - **Taglia / Estendi** (`X`): taglia il tratto cliccato fino alle intersezioni più vicine (linee, archi, Bézier);
   estende una linea fino alla prima linea che incontra (Maiusc = modalità opposta).
-- **Piega il lembo** (`F`): scegli la piega e il lato: la carta viene tagliata lungo la piega, la parte scelta viene
+- **Piega il lembo** (`F`): scegli la piega, poi tocca il lembo. In modalità **Regione** (predefinita) passando sopra la
+  carta si evidenzia l'area chiusa dal bordo della carta (poligoni e linee "Bordo carta") e dalla piega: si piega solo
+  quella, con le linee che contiene; "Tutto il lato" ribalta tutto ciò che sta da quella parte. Con oggetti selezionati
+  si piegano solo quelli. Scegli la piega e il lato: la carta viene tagliata lungo la piega, la parte scelta viene
   ribaltata e il lato bianco/colorato si inverte. Modalità "Copia" (copia specchiata) e "Ribalta". Agisce solo sul
   riquadro del passo in cui si trova la piega (evidenziato durante la scelta del lato), e al suo interno sulla
   selezione se c'è; fuori dai riquadri agisce sulla selezione o su tutta la pagina.
