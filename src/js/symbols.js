@@ -63,6 +63,15 @@
       } },
     { id: 'push', name: 'Spingi / affonda', cat: 'Frecce', box: [-10, -6, 20, 12],
       draw: (o) => poly(o, [[-9, -2], [1, -2], [1, -5], [9, 0], [1, 5], [1, 2], [-9, 2], [-7, 0]], o.fill) },
+    { id: 'pull-out', name: 'Tira fuori', cat: 'Frecce', box: [-10, -6, 20, 12],
+      draw: (o) => {
+        // la carta esce da sotto uno strato: il primo tratto è tratteggiato (nascosto), la punta è vuota
+        const m = qPoint(A0, AC, A1, 0.45);
+        const c1 = G.lerp(A0, AC, 0.45), c2 = G.lerp(AC, A1, 0.45);
+        return `<path d="M ${P(A0)} Q ${P(c1)} ${P(m)}" ${stroke(o, ` stroke-dasharray="${f(o.sw * 3)} ${f(o.sw * 3)}"`)}/>` +
+          `<path d="M ${P(m)} Q ${P(c2)} ${P(A1)}" ${stroke(o)}/>` +
+          R.arrowHead(A1, G.norm(G.sub(A1, AC)), 'hollow', 3.4, o.color, o.sw);
+      } },
     { id: 'next-step', name: 'Passo successivo', cat: 'Frecce', box: [-11, -7, 22, 14],
       draw: (o) => poly(o, [[-10, -2.5], [2, -2.5], [2, -6.5], [10, 0], [2, 6.5], [2, 2.5], [-10, 2.5]], o.fill) },
     { id: 'turn-over', name: 'Gira il modello', cat: 'Frecce', box: [-11, -9, 22, 16],

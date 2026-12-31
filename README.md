@@ -60,7 +60,7 @@ Editor per Windows per disegnare **diagrammi origami** ed esportarli in **SVG** 
 - **Stili di piega**: bordo carta, valle (tratteggio), monte (tratto-punto-punto), piega segnata, x-ray, linee guida;
   punte di freccia piena (valle), mezza (monte), aperta, vuota (apri/spingi) su qualsiasi linea o curva.
 - **Tavolozza di simboli** da trascinare nel diagramma: piega a valle/monte, piega e riapri, apri, piega dietro, ripeti,
-  spingi/affonda, passo successivo, gira il modello, ruota, zig-zag, gonfia, lunghezze uguali, angolo, angolo retto,
+  spingi/affonda, tira fuori, passo successivo, gira il modello, ruota, zig-zag, gonfia, lunghezze uguali, angolo, angolo retto,
   tieni qui, punto di vista, ingrandimento, taglia, vista x-ray, pinch, numero del passo, "x2".
   I simboli si ruotano (maniglia verde, Ctrl = a passi), si scalano e si specchiano.
 - **Più pagine** con formato comune (A4, A5, A3, Letter, quadrata, personalizzato) e griglia guida dei passi (non esportata).
