@@ -44,8 +44,9 @@ Editor per Windows per disegnare **diagrammi origami** ed esportarli in **SVG** 
 - **Taglia / Estendi** (`X`): taglia il tratto cliccato fino alle intersezioni più vicine (linee, archi, Bézier);
   estende una linea fino alla prima linea che incontra (Maiusc = modalità opposta).
 - **Piega il lembo** (`F`): scegli la piega e il lato: la carta viene tagliata lungo la piega, la parte scelta viene
-  ribaltata e il lato bianco/colorato si inverte. Modalità "Copia" (copia specchiata) e "Ribalta". Agisce sulla selezione
-  o su tutta la pagina.
+  ribaltata e il lato bianco/colorato si inverte. Modalità "Copia" (copia specchiata) e "Ribalta". Agisce solo sul
+  riquadro del passo in cui si trova la piega (evidenziato durante la scelta del lato), e al suo interno sulla
+  selezione se c'è; fuori dai riquadri agisce sulla selezione o su tutta la pagina.
 - **Riquadri dei passi** (`S`): numerati automaticamente in tutto il documento, ritagliano il proprio contenuto;
   si creano anche tutti insieme dalla griglia dei passi. "Copia nel passo successivo" copia il contenuto di un riquadro
   nel riquadro con il numero seguente (anche su un'altra pagina).

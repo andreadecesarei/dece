@@ -415,14 +415,16 @@
   // PIEGA IL LEMBO (F): ritaglia lungo la piega e ribalta la parte scelta
   // ------------------------------------------------------------------
   const flap = { action: 'fold', swap: true };
-  function flapScope(x, foldId) {
+  // Se la piega è dentro un riquadro del passo, il lembo riguarda solo gli oggetti di quel riquadro
+  function flapScope(x, foldId, frame) {
     const sel = x.st.sel.size ? x.selectedShapes() : x.page().shapes;
     return sel.filter(s => String(s.id) !== String(foldId).split(':')[0] || s.type === 'polygon')
-      .filter(s => !['frame', 'dim', 'image', 'detail'].includes(s.type));
+      .filter(s => !['frame', 'dim', 'image', 'detail'].includes(s.type))
+      .filter(s => !frame || frameContains(frame, s));
   }
   // Calcola le forme risultanti (senza modificare il documento)
-  function flapPlan(x, L, foldId, sgn) {
-    const scope = flapScope(x, foldId);
+  function flapPlan(x, L, foldId, sgn, frame) {
+    const scope = flapScope(x, foldId, frame);
     const remove = new Set(), keepRepl = new Map(), moved = [];
     const sideOfPt = (p) => G.sideOf(L, p) * sgn;
     for (const s0 of scope) {
@@ -469,15 +471,30 @@
     }
     return { remove, keepRepl, moved };
   }
+  // riquadro del passo che contiene il punto (il più piccolo, se annidati)
+  function frameAt(x, p) {
+    let best = null;
+    for (const f of x.page().shapes) {
+      if (f.type !== 'frame' || p.x < f.p.x || p.x > f.p.x + f.w || p.y < f.p.y || p.y > f.p.y + f.h) continue;
+      if (!best || f.w * f.h < best.w * best.h) best = f;
+    }
+    return best;
+  }
+  function frameContains(fr, s) {
+    if (s.type === 'frame') return false;
+    const b = R.shapeBBox(s), c = { x: b.x + b.w / 2, y: b.y + b.h / 2 };
+    return c.x >= fr.p.x && c.x <= fr.p.x + fr.w && c.y >= fr.p.y && c.y <= fr.p.y + fr.h;
+  }
+  const frameName = (x, fr) => { const o = R.framesInOrder(x.st.doc).find(e => e.s.id === fr.id); return o ? `riquadro ${o.n}` : 'riquadro'; };
   function polyArea(p) { let a = 0; for (let i = 0; i < p.length; i++) { const q = p[(i + 1) % p.length]; a += p[i].x * q.y - q.x * p[i].y; } return a / 2; }
   function flapSide(d, raw) { const v = G.sideOf(d.L, raw); return v >= 0 ? 1 : -1; }
   register({
     id: 'flap', label: 'Piega lembo', key: 'F', keepSel: true,
     icon: '<path d="M3 3 L21 3 L21 21 L3 21 Z" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M3 21 L21 3" stroke="#2f6fde" stroke-width="1.6" stroke-dasharray="3 2"/><path d="M3 3 L21 3 L3 21 Z" fill="#9cc3e6" stroke="currentColor" stroke-width="1"/>',
-    hint: 'Piega un lembo: clic sulla linea di piega, poi clic dalla parte da ribaltare. Agisce sulla selezione, oppure su tutta la pagina se non c\'è selezione.',
+    hint: 'Piega un lembo: clic sulla linea di piega, poi clic dalla parte da ribaltare. Agisce solo sul riquadro del passo in cui si trova la piega (e, se c\'è, sulla selezione al suo interno).',
     options: (x) => `<h3>Piega il lembo</h3>` + seg3('flap-act', [['fold', 'Piega', 'Taglia lungo la piega e ribalta la parte scelta'], ['mirror', 'Copia', 'Aggiunge una copia specchiata'], ['move', 'Ribalta', 'Specchia gli oggetti senza tagliarli']], flap.action, 'fact') +
       `<label class="check"><input type="checkbox" data-opt="fswap" ${flap.swap ? 'checked' : ''}> Inverti lato bianco / colorato</label>
-      <p class="hint">Oggetti interessati: ${x.st.sel.size ? `<b>${x.st.sel.size} selezionati</b>` : '<b>tutta la pagina</b>'}. 1) clic sulla piega (linea o lato)  2) clic dalla parte del lembo.</p>`,
+      <p class="hint">Oggetti interessati: ${x.st.sel.size ? `<b>${x.st.sel.size} selezionati</b>, ` : ''}solo quelli del <b>riquadro del passo</b> in cui si trova la piega (tutta la pagina se non è in un riquadro). 1) clic sulla piega (linea o lato)  2) clic dalla parte del lembo.</p>`,
     onClick: (x, b) => { if (b.dataset.fact) { flap.action = b.dataset.fact; return true; } },
     onInput: (x, el) => { if (el.dataset.opt === 'fswap') flap.swap = el.checked; },
     move: (x, raw) => {
@@ -486,8 +503,8 @@
       if (!d.L) { d.hover = pickAt('line', raw); d.plan = null; x.setMeasure('Scegli la linea di piega'); }
       else {
         d.side = flapSide(d, raw);
-        d.plan = flapPlan(x, d.L, d.foldId, d.side);
-        x.setMeasure(`${d.plan.moved.length + d.plan.keepRepl.size} oggetti interessati · clic per confermare`);
+        d.plan = flapPlan(x, d.L, d.foldId, d.side, d.frame);
+        x.setMeasure(`${d.plan.moved.length + d.plan.keepRepl.size} oggetti interessati${d.frame ? ' nel ' + frameName(x, d.frame) : ''} · clic per confermare`);
       }
       x.renderOverlay();
     },
@@ -497,9 +514,10 @@
         const k = pickAt('line', raw);
         if (!k) return;
         d.L = k.L; d.foldId = k.id; d.fold = k; d.hover = null;
+        d.frame = frameAt(x, k.q || raw) || frameAt(x, raw);
         return;
       }
-      const plan = flapPlan(x, d.L, d.foldId, flapSide(d, raw));
+      const plan = flapPlan(x, d.L, d.foldId, flapSide(d, raw), d.frame);
       x.st.drawing = { tool: 'flap' };
       if (!plan.moved.length && !plan.keepRepl.size) { x.toast('Niente da piegare da quella parte'); x.renderOverlay(); return; }
       x.pushHistory();
@@ -517,6 +535,7 @@
     preview: (x, d, px, h) => {
       let o = '';
       if (!d.L) return d.hover ? drawPick(d.hover, px, h, true) : '';
+      if (d.frame) { const f = d.frame, m = 1.5 * px; o += `<rect x="${f.p.x - m}" y="${f.p.y - m}" width="${f.w + 2 * m}" height="${f.h + 2 * m}" fill="#2f6fde" fill-opacity="0.04" stroke="#2f6fde" stroke-width="${2 * px}" stroke-dasharray="${6 * px} ${3 * px}" pointer-events="none"/>`; }
       o += drawPick(d.fold, px, h, false);
       if (d.plan) for (const s of d.plan.moved.concat(...d.plan.keepRepl.values())) {
         if (s.type === 'polygon' || G.isCurve(s)) o += `<path d="${R.pathD(s)}" fill="${s.type === 'polygon' && s.closed && s.fill && s.fill !== 'none' ? '#2f6fde' : 'none'}" fill-opacity="0.12" stroke="#2f6fde" stroke-opacity="0.7" stroke-width="${1.5 * px}" pointer-events="none"/>`;
@@ -760,11 +779,7 @@
     const i = order.findIndex(o => o.s.id === fr.id);
     if (i < 0 || i === order.length - 1) { x.toast('Non c\'è un riquadro successivo: creane uno'); return; }
     const next = order[i + 1];
-    const inside = x.page().shapes.filter(s => {
-      if (s.type === 'frame') return false;
-      const b = R.shapeBBox(s), c = { x: b.x + b.w / 2, y: b.y + b.h / 2 };
-      return c.x >= fr.p.x && c.x <= fr.p.x + fr.w && c.y >= fr.p.y && c.y <= fr.p.y + fr.h;
-    });
+    const inside = x.page().shapes.filter(s => frameContains(fr, s));
     if (!inside.length) { x.toast('Il riquadro è vuoto'); return; }
     x.pushHistory();
     const dx = next.s.p.x - fr.p.x, dy = next.s.p.y - fr.p.y;

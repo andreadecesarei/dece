@@ -383,6 +383,29 @@ function assert(cond, msg) { if (!cond) throw new Error('FALLITO: ' + msg); cons
   const movedP = polys.find(o => o.fill !== '#ffffff');
   assert(movedP && movedP.points.every(p => p.x + p.y >= 140 - 1e-6), 'lembo ribaltato sull\'altra metà con il lato colorato');
 
+  // e2) il lembo agisce solo sul riquadro in cui si trova la piega
+  await page.evaluate(() => {
+    const st = OD.app.st, R = OD.R; OD.app.runCmd('addPage');
+    const sh = st.doc.pages[st.pageIdx].shapes;
+    const fr = (id, x, y) => ({ id, type: 'frame', p: { x, y }, w: 90, h: 90, border: true, clip: true, numbered: true, color: '#000000', width: 0.3, radius: 1.5, numSize: 6, label: '' });
+    const sq = (id, x, y) => ({ id, type: 'polygon', closed: true, fill: '#ffffff', style: R.makeStyle('edge'), points: [{ x, y }, { x: x + 70, y }, { x: x + 70, y: y + 70 }, { x, y: y + 70 }] });
+    sh.push(fr('f1', 10, 10), fr('f2', 110, 10), sq('q1', 20, 20), sq('q2', 120, 20));
+    sh.push({ id: 'd1', type: 'line', p1: { x: 20, y: 90 }, p2: { x: 90, y: 20 }, style: R.makeStyle('valley') });
+    st.sel.clear(); OD.app.setTool('select'); OD.app.renderAll();
+  });
+  await page.keyboard.press('f');
+  await clickAt(55, 55);
+  await moveTo(35, 35);
+  assert(/riquadro 1/.test(await page.textContent('#status-measure')), 'lembo: indica il riquadro interessato');
+  await clickAt(35, 35);
+  s = await shapes();
+  assert(s.filter(o => o.type === 'polygon').length === 3, 'lembo: piegato solo il quadrato del riquadro 1');
+  const q2 = s.find(o => o.id === 'q2');
+  assert(q2 && q2.points.length === 4 && q2.fill === '#ffffff', 'lembo: il riquadro 2 resta intatto');
+  await page.keyboard.press('Escape'); await page.keyboard.press('Escape');
+  // rimuove la pagina di prova (i riquadri sono numerati in tutto il documento)
+  await page.evaluate(() => { const st = OD.app.st; st.doc.pages.splice(st.pageIdx, 1); st.pageIdx = st.doc.pages.length - 1; st.sel.clear(); OD.app.renderAll(); });
+
   // f) Riquadri, numerazione, copia nel passo successivo, dettaglio
   await freshPage();
   await page.evaluate(() => { OD.X.page().shapes = []; OD.X.runCmd('framesFromLayout'); });
