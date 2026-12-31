@@ -110,6 +110,26 @@ function assert(cond, msg) { if (!cond) throw new Error('FALLITO: ' + msg); cons
   await page.tap('#m-top [data-m="undo"]');
   assert((await shapes()).length === 3, 'annulla dalla barra superiore');
 
+  // 5b) cambio del tipo di linea dalla barra rapida
+  assert(!(await page.isVisible('#m-quick')), 'barra rapida nascosta senza selezione');
+  await tap(await toScreen(90, 101));
+  assert(await page.isVisible('#m-quick .preset-chip[data-preset="crease"]'), 'barra rapida con i tipi di linea dopo la selezione');
+  await page.screenshot({ path: path.join(outDir, 'mobile-3-tipo-linea.png') });
+  await page.tap('#m-quick .preset-chip[data-preset="crease"]');
+  let ls = (await shapes()).find(x => x.type === 'line' && Math.abs(x.p1.y - 100) < 1);
+  assert(ls.style.preset === 'crease' && ls.style.dash === 'solid', 'linea cambiata in piega segnata con un tocco');
+  assert(await page.isVisible('#m-quick .preset-chip.on[data-preset="crease"]'), 'tipo attuale evidenziato nella barra rapida');
+  await page.tap('#m-quick .preset-chip[data-preset="mountain"]');
+  ls = (await shapes()).find(x => x.id === ls.id);
+  assert(ls.style.dash === 'mountain', 'poi in piega a monte');
+  assert(await page.evaluate(() => document.querySelector('#m-top [data-m="right"] span').textContent) === 'Proprietà', 'pulsante del pannello rinominato in Proprietà');
+  await page.tap('#m-quick [data-more]'); await page.waitForTimeout(300);
+  const ord = await page.evaluate(() => document.getElementById('props-section').getBoundingClientRect().top < document.getElementById('palette-section').getBoundingClientRect().top);
+  assert(ord && await page.isVisible('#props .preset-chip[data-preset="valley"]'), '"Altro…" apre le proprietà, sopra i simboli');
+  await page.tap('#m-backdrop', { position: { x: 20, y: 400 } }); await page.waitForTimeout(300);
+  await page.tap('#m-mods [data-key="Escape"]');
+  assert(!(await page.isVisible('#m-quick')), 'barra rapida nascosta dopo la deselezione');
+
   // 6) poligono terminato con ✓
   await page.tap('#m-tools button[data-tool="polygon"]');
   for (const [x, y] of [[40, 180], [120, 180], [80, 240]]) await tap(await toScreen(x, y));

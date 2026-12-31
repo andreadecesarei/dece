@@ -96,7 +96,7 @@ html.mobile #status-hint { margin-left: 0; }
 /* finestre */
 html.mobile .modal-box { width: min(560px, 94vw); max-height: 86vh; padding: 14px; }
 html.mobile .modal-box td:first-child { white-space: normal; }
-html.mobile #toast { bottom: calc(150px + var(--sab)); max-width: 90vw; text-align: center; }
+html.mobile #toast { bottom: calc(205px + var(--sab)); max-width: 90vw; text-align: center; }
 
 /* orizzontale: barre più basse */
 @media (max-height: 500px) {
@@ -108,5 +108,24 @@ html.mobile #toast { bottom: calc(150px + var(--sab)); max-width: 90vw; text-ali
   html.mobile #status { display: none; }
   html.mobile #m-mods { flex-direction: row; top: auto; bottom: 8px; transform: none; }
   html.mobile #m-mods button[data-key="Enter"] { margin-top: 0; margin-left: 6px; }
-  html.mobile #toast { bottom: calc(90px + var(--sab)); }
+  html.mobile #toast { bottom: calc(140px + var(--sab)); }
+}
+
+/* barra rapida della selezione (tipo di linea / simbolo) */
+#m-quick { display: none; }
+html.mobile #m-quick { display: block; background: #f7f9fc; border-top: 1px solid var(--border); }
+html.mobile #m-quick.hidden { display: none !important; }
+html.mobile .m-quick-row { display: flex; gap: 4px; padding: 4px 6px; overflow-x: auto; scrollbar-width: none; }
+html.mobile .m-quick-row::-webkit-scrollbar { display: none; }
+html.mobile .m-quick-row .preset-chip { flex: 0 0 auto; width: 70px; min-height: 44px; padding: 3px 3px; }
+html.mobile .m-quick-row .sym-chip { flex: 0 0 auto; width: 64px; min-height: 44px; padding: 2px; }
+html.mobile .m-quick-row .sym-chip svg { width: 24px; height: 24px; }
+html.mobile .m-quick-more { flex: 0 0 auto; min-height: 44px; }
+/* con una selezione, nel pannello di destra le proprietà vengono prima dei simboli */
+html.mobile.has-sel #props-section { order: -1; flex: 0 0 auto; }
+html.mobile.has-sel #palette-section { max-height: none; flex: 1 1 auto; }
+html.mobile .preset-grid .preset-chip { min-height: 44px; }
+@media (max-height: 500px) {
+  html.mobile .m-quick-row .preset-chip, html.mobile .m-quick-row .sym-chip, html.mobile .m-quick-more { min-height: 36px; }
+  html.mobile .m-quick-row .preset-chip span { display: none; }
 }

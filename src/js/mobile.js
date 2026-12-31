@@ -112,6 +112,45 @@
   new MutationObserver(syncTitle).observe($('title'), { childList: true, characterData: true, subtree: true });
   syncTitle();
 
+  // ---------------------------------------------------------------- barra rapida della selezione
+  // Con una linea (o un simbolo) selezionata compare sopra gli strumenti: un tocco cambia il tipo
+  // (valle, monte, piega segnata, freccia…) senza aprire il pannello delle proprietà.
+  const quick = document.createElement('div');
+  quick.id = 'm-quick';
+  quick.className = 'hidden';
+  $('#center').insertBefore(quick, bottom);
+  const rightLabel = top.querySelector('[data-m="right"] span');
+  let quickKey = '';
+  document.addEventListener('od:selection', (e) => {
+    const sel = e.detail.shapes || [];
+    root.classList.toggle('has-sel', sel.length > 0);
+    if (rightLabel) rightLabel.textContent = sel.length ? 'Proprietà' : 'Simboli';
+    const styled = sel.filter(x => x.style), syms = sel.filter(x => x.type === 'symbol');
+    let kind = '', html = '';
+    if (styled.length && styled.length === sel.length) {
+      const cur = styled.every(x => x.style.preset === styled[0].style.preset) ? styled[0].style.preset : '';
+      kind = 'line:' + cur;
+      html = A.presetChips(cur, true);
+    } else if (syms.length && syms.length === sel.length) {
+      kind = 'sym:' + syms.map(x => x.symbol).join(',');
+      html = A.symbolChips(syms);
+    }
+    if (!kind) { quick.classList.add('hidden'); quickKey = ''; return; }
+    if (kind !== quickKey) {
+      const keep = quickKey.split(':')[0] === kind.split(':')[0] ? quick.firstElementChild && quick.firstElementChild.scrollLeft : 0;
+      quick.innerHTML = `<div class="m-quick-row">${html}<button class="m-quick-more" data-more="1">Altro…</button></div>`;
+      if (keep) quick.firstElementChild.scrollLeft = keep;
+      quickKey = kind;
+    }
+    quick.classList.remove('hidden');
+  });
+  quick.addEventListener('click', (e) => {
+    const b = e.target.closest('button'); if (!b) return;
+    if (b.dataset.preset) A.applyPreset(b.dataset.preset);
+    else if (b.dataset.swapSym) A.swapSymbol(b.dataset.swapSym);
+    else if (b.dataset.more) toggle('right-open');
+  });
+
   // ---------------------------------------------------------------- gesti
   // Un dito: lo strumento attivo (come il mouse). Due dita: sposta e ingrandisci.
   // Il primo tocco viene trattenuto per un istante: se arriva il secondo dito

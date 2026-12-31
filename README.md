@@ -103,6 +103,9 @@ La stessa applicazione gira su smartphone e tablet Android (8.0 o successivo) co
   **⌀** senza aggancio (Alt), **✓** termina (Invio), **✕** annulla (Esc), **cestino** elimina (Canc);
 - **pressione prolungata** sul disegno: menu per copiare o tagliare con il punto base nel punto toccato, incollare qui,
   duplicare ed eliminare; **☰ → Incolla** mostra l'anteprima che si posa con un tocco (agganciata ai punti notevoli);
+- selezionata una linea compare una **barra rapida** sopra gli strumenti: un tocco ne cambia il tipo (bordo, valle, monte,
+  piega segnata, x-ray, frecce, guida); con un simbolo selezionato la barra propone gli altri simboli della stessa
+  categoria (es. da "Piega e riapri" a "Piega a valle"), mantenendo posizione, rotazione e scala;
 - maniglie e tolleranze di selezione più grandi quando si usa il dito;
 - i file si salvano e si aprono con il selettore di Android (memoria del telefono, Drive, ecc.); "Salva" riscrive lo stesso file;
 - **PDF**: si apre la finestra di stampa di Android, dove si sceglie **Salva come PDF** (vettoriale, formato della pagina del diagramma);

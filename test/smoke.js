@@ -137,9 +137,11 @@ function assert(cond, msg) { if (!cond) throw new Error('FALLITO: ' + msg); cons
   await page.mouse.click(lnS.x, lnS.y);
   const selCount = await page.evaluate(() => OD.app.st.sel.size);
   assert(selCount === 1, 'clic su una linea la seleziona');
-  await page.selectOption('#props select[data-k="_preset"]', 'mountain');
+  assert(await page.isVisible('#props .preset-chip[data-preset="crease"]'), 'pulsanti del tipo di linea nelle proprietà');
+  await page.click('#props .preset-chip[data-preset="mountain"]');
   s = await shapes();
   assert(s.some(o => o.style && o.style.dash === 'mountain'), 'stile cambiato in piega a monte');
+  assert(await page.evaluate(() => !!document.querySelector('#props .preset-chip.on[data-preset="mountain"]')), 'tipo attuale evidenziato');
 
   // 11) annulla / ripeti
   await page.keyboard.press('Control+z');
@@ -455,6 +457,29 @@ function assert(cond, msg) { if (!cond) throw new Error('FALLITO: ' + msg); cons
   await page.screenshot({ path: path.join(outDir, 'screenshot.png') });
 
   assert(await page.evaluate(() => document.getElementById('btn-update').classList.contains('hidden')), 'nel browser la voce Aggiorna è nascosta');
+
+  // 14b) cambio del tipo: più linee insieme e cambio di simbolo
+  {
+    await page.evaluate(() => {
+      const st = OD.app.st, R = OD.R; OD.app.runCmd('addPage');
+      const sh = st.doc.pages[st.pageIdx].shapes;
+      sh.push({ id: 'l1', type: 'line', p1: { x: 20, y: 20 }, p2: { x: 100, y: 20 }, style: R.makeStyle('valley') });
+      sh.push({ id: 'l2', type: 'line', p1: { x: 20, y: 40 }, p2: { x: 100, y: 40 }, style: R.makeStyle('arrowUnfold') });
+      sh.push({ id: 'y1', type: 'symbol', symbol: 'fold-unfold', x: 60, y: 80, rotation: 30, scale: 1.5, flipX: false, color: '#000000', width: 0.35, fill: '#ffffff', params: {} });
+      OD.app.setTool('select'); st.sel = new Set(['l1', 'l2']); OD.app.renderAll();
+    });
+    await page.click('#props .preset-chip[data-preset="crease"]');
+    let sh = await shapes();
+    assert(sh.filter(o => o.type === 'line').every(o => o.style.preset === 'crease' && o.style.dash === 'solid' && o.style.arrowEnd === 'none'), 'due linee cambiate insieme in piega segnata');
+    await page.evaluate(() => { OD.app.st.sel = new Set(['y1']); OD.app.renderAll(); });
+    assert(await page.isVisible('#props .sym-chip.on[data-swap-sym="fold-unfold"]'), 'simbolo attuale evidenziato in "Cambia simbolo"');
+    await page.click('#props .sym-chip[data-swap-sym="valley-arrow"]');
+    sh = await shapes();
+    const y = sh.find(o => o.id === 'y1');
+    assert(y.symbol === 'valley-arrow' && y.rotation === 30 && y.scale === 1.5 && y.x === 60, 'simbolo sostituito mantenendo posizione, rotazione e scala');
+    await page.keyboard.press('Control+z');
+    assert((await shapes()).find(o => o.id === 'y1').symbol === 'fold-unfold', 'cambio di simbolo annullabile');
+  }
 
   // 15) copia, taglia e incolla nel punto indicato
   {

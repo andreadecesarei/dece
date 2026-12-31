@@ -1839,11 +1839,46 @@
   const numIn = (k, v, step, extra) => `<input type="number" data-k="${k}" value="${v === '' ? '' : fmt(v, 3)}" step="${step || 0.1}" ${extra || ''}>`;
   const row = (label, inner) => `<label class="row">${label}${inner}</label>`;
 
+  // ---- cambio rapido del tipo di linea e del simbolo (pulsanti con anteprima)
+  function presetChips(cur, compact) {
+    return Object.entries(R.PRESETS).map(([k, p]) => {
+      const pv = R.shapeSVG({ type: 'line', p1: { x: 3, y: 4 }, p2: { x: 37, y: 4 }, style: Object.assign(R.makeStyle(k), { arrowSize: 2.6 }) }, { dashScale: 1 });
+      return `<button class="preset-chip${k === cur ? ' on' : ''}" data-preset="${k}" title="${esc(p.label)}"><svg viewBox="0 0 40 8">${pv}</svg><span>${esc(compact ? p.label.replace(/^Piega (a )?/, '').replace(/ \(grigia\)$/, '') : p.label)}</span></button>`;
+    }).join('');
+  }
+  // simboli della stessa categoria di quelli selezionati
+  function symbolChips(syms) {
+    const cats = new Set(syms.map(s => (SYM.get(s.symbol) || {}).cat));
+    const cur = syms.every(s => s.symbol === syms[0].symbol) ? syms[0].symbol : '';
+    return SYM.list.filter(d => cats.has(d.cat)).map(d =>
+      `<button class="sym-chip${d.id === cur ? ' on' : ''}" data-swap-sym="${d.id}" title="${esc(d.name)}">${SYM.preview(d.id, 30)}<span>${esc(d.name)}</span></button>`).join('');
+  }
+  function applyPreset(k) {
+    const list = selectedShapes().filter(s => s.style);
+    if (!list.length || !R.PRESETS[k]) return;
+    pushHistory();
+    for (const s of list) applyShapeProp(s, '_preset', k);
+    invalidate(); renderCanvas(); renderProps(); scheduleThumbs(); markDirty();
+  }
+  function swapSymbol(id) {
+    const def = SYM.get(id);
+    const list = selectedShapes().filter(s => s.type === 'symbol');
+    if (!def || !list.length) return;
+    pushHistory();
+    for (const s of list) {
+      const np = SYM.defaultParams(id), op = s.params || {};
+      for (const k of Object.keys(np)) if (op[k] != null) np[k] = op[k];
+      s.symbol = id; s.params = np;
+    }
+    invalidate(); renderCanvas(); renderProps(); scheduleThumbs(); markDirty();
+  }
+
   function styleControls(shapes) {
     const s0 = shapes[0].style || {};
     const same = (k) => shapes.every(s => s.style && s.style[k] === s0[k]) ? s0[k] : '';
-    let h = '<div class="sub">Stile linea</div>';
-    h += row('Tipo', `<select data-k="_preset" data-rerender="1">${opt('', 'Personalizzato', same('preset'))}${Object.entries(R.PRESETS).map(([k, p]) => opt(k, p.label, same('preset'))).join('')}</select>`);
+    let h = '<div class="sub">Tipo di linea</div>';
+    h += `<div class="preset-grid">${presetChips(same('preset'))}</div>`;
+    h += '<div class="sub">Dettagli dello stile</div>';
     h += row('Tratto', `<select data-k="style.dash">${opt('', '—', same('dash'))}${Object.entries(R.DASHES).map(([k, d]) => opt(k, d.label, same('dash'))).join('')}</select>`);
     h += row('Spessore (mm)', numIn('style.width', same('width'), 0.05, 'min="0.01"'));
     h += row('Colore', `<input type="color" data-k="style.color" value="${same('color') || '#000000'}">`);
@@ -1857,7 +1892,9 @@
   }
   const xy = (label, k, p) => `<div class="sub">${label}</div><div class="xy"><span>x</span>${numIn(k + '.x', p.x, 0.5)}<span>y</span>${numIn(k + '.y', p.y, 0.5)}</div>`;
 
+  let propsEvt = false;
   function renderProps() {
+    if (!propsEvt) { propsEvt = true; queueMicrotask(() => { propsEvt = false; document.dispatchEvent(new CustomEvent('od:selection', { detail: { shapes: selectedShapes() } })); }); }
     const box = $('#props');
     const sel = selectedShapes();
     if (!sel.length) {
@@ -1940,6 +1977,7 @@
         h += xy('Posizione', '_pos', { x: s.x, y: s.y });
       } else if (s.type === 'symbol') {
         const def = SYM.get(s.symbol) || {};
+        h += `<div class="sub">Cambia simbolo</div><div class="sym-swap">${symbolChips([s])}</div>`;
         h += '<div class="sub">Simbolo</div>';
         h += row('Rotazione (°)', numIn('rotation', s.rotation || 0, settings.angleStep || 1));
         h += row('Scala', numIn('scale', s.scale || 1, 0.05, 'min="0.05"'));
@@ -2130,7 +2168,12 @@
     if (e.target.dataset.k && /^(_|p1|p2|c1|c2)/.test(e.target.dataset.k)) renderProps();
   });
   propsBox.addEventListener('focusout', () => { propSession = false; });
-  propsBox.addEventListener('click', (e) => { const b = e.target.closest('button[data-cmd]'); if (b) runCmd(b.dataset.cmd); });
+  propsBox.addEventListener('click', (e) => {
+    const b = e.target.closest('button[data-cmd], button[data-preset], button[data-swap-sym]'); if (!b) return;
+    if (b.dataset.preset) applyPreset(b.dataset.preset);
+    else if (b.dataset.swapSym) swapSymbol(b.dataset.swapSym);
+    else runCmd(b.dataset.cmd);
+  });
 
   // ------------------------------------------------------------------
   // Tavolozza dei simboli
@@ -2499,6 +2542,6 @@
 
   // Interfaccia minima per test automatici e debug
   window.OD.app = { st, settings, setTool, renderAll, exportPage: () => R.exportPage(st.doc, page()), exportMulti: (m) => R.exportMulti(st.doc, m), pdfHtml: (all) => R.pdfHtml(st.doc, all === false ? [page()] : st.doc.pages), loadFromText, zoomFit, runCmd, ext: EXT,
-    zoomAt, applyView, refreshMove, showCtxMenu, hideCtxMenu, closeModal, confirmDialog, toast, isDirty: () => st.dirty, docJson: () => JSON.stringify(st.doc),
+    zoomAt, applyView, refreshMove, showCtxMenu, hideCtxMenu, applyPreset, swapSymbol, presetChips, symbolChips, closeModal, confirmDialog, toast, isDirty: () => st.dirty, docJson: () => JSON.stringify(st.doc),
     restoreDoc: (text) => { loadFromText(text, null); markDirty(true); }, svg };
 })();

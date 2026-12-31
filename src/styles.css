@@ -143,3 +143,12 @@ html.mobile #ctx-menu small { display: none; }
 /* aggiornamento */
 .upd-bar { height: 8px; background: #e6ebf2; border-radius: 4px; overflow: hidden; margin: 10px 0 4px; }
 #upd-fill { height: 100%; width: 0; background: var(--accent); transition: width .2s; }
+
+/* tipo di linea e cambio simbolo nel pannello proprietà */
+.preset-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; margin: 4px 0 6px; }
+.preset-chip, .sym-chip { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 4px 2px; font-size: 10.5px; line-height: 1.1; white-space: normal; text-align: center; }
+.preset-chip svg { width: 100%; height: 12px; }
+.preset-chip.on, .sym-chip.on { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); }
+.sym-swap { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; margin: 4px 0 6px; }
+.sym-chip span { font-size: 9.5px; color: var(--muted); height: 2.2em; overflow: hidden; }
+.sym-chip svg { width: 30px; height: 30px; }
