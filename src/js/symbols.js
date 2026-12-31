@@ -61,6 +61,18 @@
         }
         return s;
       } },
+    { id: 'repeat-straight', name: 'Ripeti (dritta)', cat: 'Frecce', box: [-10, -4, 20, 8],
+      params: [{ key: 'count', label: 'Tacche', type: 'number', default: 1, min: 1, max: 5 }],
+      draw: (o) => {
+        const a = pt(-9, 0), b = pt(9, 0);
+        let s = `<path d="M ${P(a)} L ${P(b)}" ${stroke(o)}/>` + R.arrowHead(b, pt(1, 0), 'hollow', 3.2, o.color, o.sw);
+        const n = Math.max(1, Math.min(5, Math.round(o.params.count || 1)));
+        for (let i = 0; i < n; i++) {
+          const x = -5.5 + i * 1.3;
+          s += `<path d="M ${f(x)} -1.8 L ${f(x)} 1.8" ${stroke(o)}/>`;
+        }
+        return s;
+      } },
     { id: 'push', name: 'Spingi / affonda', cat: 'Frecce', box: [-10, -6, 20, 12],
       draw: (o) => poly(o, [[-9, -2], [1, -2], [1, -5], [9, 0], [1, 5], [1, 2], [-9, 2], [-7, 0]], o.fill) },
     { id: 'pull-out', name: 'Tira fuori', cat: 'Frecce', box: [-10, -6, 20, 12],
