@@ -50,7 +50,7 @@ Editor per Windows per disegnare **diagrammi origami** ed esportarli in **SVG** 
   Le misure sono mostrate anche in **frazioni del lato della carta** (lato = 1) e i valori notevoli vengono riconosciuti
   (`0,4142` → `√2−1`, `0,7071` → `√2/2`, `1/3`, `1/φ`…). Con "Crea quota" la misura diventa una **quota** lineare o
   angolare del diagramma, esportata in SVG/PDF/PNG, in mm o in frazioni del lato (proprietà del documento).
-- **Costruzioni** (`G`): i sette **assiomi di Huzita–Hatori** (per due punti, punto su punto, linea su linea,
+- **Costruzioni** (`G`) — guida illustrata in `docs/guida-assiomi/guida-assiomi.pdf`: i sette **assiomi di Huzita–Hatori** (per due punti, punto su punto, linea su linea,
   perpendicolare per un punto, punto su linea per un punto, due punti su due linee, punto su linea perpendicolare a una
   linea) e la **parallela** a distanza data. Se ci sono più soluzioni si sceglie con un clic.
 - **Piega di coniglio** (`O`): tre vertici → tre valli all'incentro e una piega a monte perpendicolare al lato scelto.
