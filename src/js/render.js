@@ -173,7 +173,11 @@
           out += `<path d="${R.pathD(s)}" fill="#ffffff" stroke="none"/>`;
           out += `<path d="${R.pathD(s)}" fill="url(#${opts.idPrefix || 'od'}-hatch)" stroke="none"/>`;
         } else if (fill !== 'none') out += `<path d="${R.pathD(s)}" fill="${esc(fill)}" stroke="none"/>`;
-        out += `<path d="${R.pathD(s)}" ${R.strokeAttrs(st, dashScale)}/>`;
+        if (s.shade && (s.type === 'circle' || (s.type === 'polygon' && s.closed))) {
+          const sh = s.shade, d = R.shadeD(G.shapePolyline(s, 128), sh);
+          if (d) out += `<path d="${d}" fill="none" stroke="${esc(sh.color || '#000000')}" stroke-width="${f(sh.width || 0.15)}" stroke-linecap="butt"/>`;
+        }
+        if (s.outline !== false) out += `<path d="${R.pathD(s)}" ${R.strokeAttrs(st, dashScale)}/>`;
         const size = st.arrowSize || 3;
         const open = s.type !== 'circle' && (s.type !== 'polygon' || !s.closed);
         if (open && ((st.arrowStart && st.arrowStart !== 'none') || (st.arrowEnd && st.arrowEnd !== 'none'))) {
@@ -361,6 +365,32 @@
     o += textAt({ x: tp.x + 0, y: tp.y }, G.dispAngleOfVec(u), txt);
     return o;
   };
+
+  // Linee di ombreggiatura (tratteggio) dentro un contorno chiuso, in coordinate assolute:
+  // aree vicine con gli stessi parametri hanno le linee allineate
+  R.shadeLines = (ring, sh) => {
+    const pts = ring.length > 1 && G.dist(ring[0], ring[ring.length - 1]) < 1e-9 ? ring.slice(0, -1) : ring;
+    if (pts.length < 3) return [];
+    const sp = Math.max(0.2, Number(sh.spacing) || 1.5), out = [];
+    for (const ang of sh.cross ? [Number(sh.angle) || 0, (Number(sh.angle) || 0) + 90] : [Number(sh.angle) || 0]) {
+      const d = G.dirFromDisp(ang), n = G.perp(d);
+      let lo = Infinity, hi = -Infinity;
+      for (const p of pts) { const v = G.dot(p, n); lo = Math.min(lo, v); hi = Math.max(hi, v); }
+      if ((hi - lo) / sp > 4000) continue;
+      for (let k = Math.ceil(lo / sp); k * sp <= hi; k++) {
+        const c = k * sp, ts = [];
+        for (let i = 0; i < pts.length; i++) {
+          const a = pts[i], b = pts[(i + 1) % pts.length], va = G.dot(a, n) - c, vb = G.dot(b, n) - c;
+          if ((va > 0) !== (vb > 0)) { const q = G.lerp(a, b, va / (va - vb)); ts.push(G.dot(q, d)); }
+        }
+        ts.sort((u, v) => u - v);
+        const base = G.mul(n, c);
+        for (let i = 0; i + 1 < ts.length; i += 2) if (ts[i + 1] - ts[i] > 1e-6) out.push([G.add(base, G.mul(d, ts[i])), G.add(base, G.mul(d, ts[i + 1]))]);
+      }
+    }
+    return out;
+  };
+  R.shadeD = (ring, sh) => R.shadeLines(ring, sh).map(([a, b]) => `M ${f(a.x)} ${f(a.y)} L ${f(b.x)} ${f(b.y)}`).join(' ');
 
   // Riquadro di ingombro approssimato di una forma
   R.shapeBBox = (s) => {

@@ -430,8 +430,9 @@
     segs.push([G.add(L.p, G.mul(L.d, -1e4)), G.add(L.p, G.mul(L.d, 1e4))]);
     return segs;
   }
-  function flapRegion(x, L, frame, p) {
-    const segs = flapBoundary(x, L, frame);
+  function flapRegion(x, L, frame, p) { return faceAt(flapBoundary(x, L, frame), p); }
+  // Faccia (area chiusa) che contiene p nella disposizione planare dei segmenti
+  function faceAt(segs, p) {
     // spezza i segmenti nelle intersezioni e costruisce il grafo planare
     const cuts = segs.map(() => [0, 1]);
     for (let i = 0; i < segs.length; i++) for (let j = i + 1; j < segs.length; j++) {
@@ -887,6 +888,229 @@
     x.renderCanvas(); x.renderProps(); x.scheduleThumbs();
     x.toast(n ? `Invertite ${n} pieghe (valle ↔ monte)` : 'Nessuna piega a valle o a monte nella selezione');
   };
+  // ------------------------------------------------------------------
+  // AREA OMBREGGIATA (A): riempimento a linee, con o senza contorno
+  // ------------------------------------------------------------------
+  const area = { mode: 'region', angle: 45, spacing: 1.5, width: 0.15, color: '#000000', cross: false, outline: false, under: 'none' };
+  function areaSegs(x, at) {
+    const fr = frameAt(x, at), segs = [];
+    for (const s of x.page().shapes) {
+      if (fr && !frameContains(fr, s)) continue;
+      if (!(G.isCurve(s) || s.type === 'polygon' || s.type === 'circle')) continue;
+      const pl = G.shapePolyline(s, 48);
+      for (let i = 0; i < pl.length - 1; i++) if (G.dist(pl[i], pl[i + 1]) > 1e-9) segs.push([pl[i], pl[i + 1]]);
+    }
+    return segs;
+  }
+  function areaShape(x, pts) {
+    return {
+      type: 'polygon', closed: true, points: pts.map(G.clone), fill: area.under === 'white' ? '#ffffff' : 'none', outline: area.outline,
+      style: R.makeStyle('edge'), shade: { angle: area.angle, spacing: area.spacing, width: area.width, color: area.color, cross: area.cross }
+    };
+  }
+  function addArea(x, pts) {
+    x.pushHistory();
+    const o = areaShape(x, pts); o.id = x.uid();
+    // l'area va sotto le linee: subito dopo la carta (poligoni chiusi pieni), prima del resto
+    const sh = x.page().shapes;
+    let at = 0; sh.forEach((s, i) => { if (s.type === 'polygon' && s.closed && !s.shade && s.fill && s.fill !== 'none') at = i + 1; });
+    sh.splice(at, 0, o);
+    x.invalidate(); x.renderAll();
+  }
+  register({
+    id: 'area', label: 'Area', key: 'A',
+    icon: '<path d="M4 6 L20 4 L18 20 L5 17 Z" fill="none" stroke="currentColor" stroke-width="1.3" stroke-dasharray="2 1.5"/><path d="M6 15 L15 6 M8 18 L18 8 M5 11 L11 5 M12 18.5 L18.5 12" stroke="currentColor" stroke-width="1.2"/>',
+    hint: 'Area ombreggiata: clic dentro un\'area chiusa da linee (Regione) oppure disegna il contorno punto per punto (Contorno; clic sul primo punto o doppio clic per chiudere).',
+    options: (x) => `<h3>Area ombreggiata</h3>` +
+      seg3('area-mode', [['region', 'Regione', 'Clic dentro un\'area chiusa da linee'], ['draw', 'Contorno', 'Disegna il contorno punto per punto']], area.mode, 'amode') +
+      `<div class="row"><label>Angolo (°)</label><input type="number" data-opt="aangle" value="${area.angle}" step="7.5"></div>
+      <div class="chips">${[0, 22.5, 45, 67.5, 90, 135].map(a => `<button data-aang="${a}" class="${area.angle === a ? 'on' : ''}">${a}°</button>`).join('')}</div>
+      <div class="row"><label>Passo (mm)</label><input type="number" data-opt="aspacing" value="${area.spacing}" step="0.25" min="0.2"></div>
+      <div class="row"><label>Spessore (mm)</label><input type="number" data-opt="awidth" value="${area.width}" step="0.05" min="0.02"></div>
+      <div class="row"><label>Colore</label><input type="color" data-opt="acolor" value="${area.color}"></div>
+      <label class="check"><input type="checkbox" data-opt="across" ${area.cross ? 'checked' : ''}> Incrociato</label>
+      <label class="check"><input type="checkbox" data-opt="aoutline" ${area.outline ? 'checked' : ''}> Con contorno</label>
+      <label class="check"><input type="checkbox" data-opt="aunder" ${area.under === 'white' ? 'checked' : ''}> Fondo bianco (copre ciò che sta sotto)</label>
+      <p class="hint">${area.mode === 'region' ? 'Passa sopra il disegno: si evidenzia l\'area chiusa dalle linee; clic per ombreggiarla.' : 'Clic per aggiungere i punti; clic sul primo punto (o doppio clic) per chiudere. Esc annulla.'} Dopo, i parametri si cambiano nelle proprietà dell'area.</p>`,
+    onClick: (x, b) => {
+      if (b.dataset.amode) { area.mode = b.dataset.amode; x.st.drawing = null; return true; }
+      if (b.dataset.aang) { area.angle = parseFloat(b.dataset.aang); return true; }
+    },
+    onInput: (x, el) => {
+      const o = el.dataset.opt, v = el.type === 'checkbox' ? el.checked : el.type === 'number' ? parseFloat(el.value) : el.value;
+      if (o === 'aangle' && isFinite(v)) area.angle = v;
+      else if (o === 'aspacing' && v > 0) area.spacing = v;
+      else if (o === 'awidth' && v > 0) area.width = v;
+      else if (o === 'acolor') area.color = v;
+      else if (o === 'across') area.cross = v;
+      else if (o === 'aoutline') area.outline = v;
+      else if (o === 'aunder') area.under = v ? 'white' : 'none';
+    },
+    move: (x, raw) => {
+      if (area.mode === 'region') {
+        x.st.snapInfo = null;
+        const F = faceAt(areaSegs(x, raw), raw);
+        x.st.drawing = { tool: 'area', face: F };
+        x.setMeasure(F ? `Area ${x.fmt(Math.abs(polyArea(F)), 1)} mm² · clic per ombreggiare` : 'Nessuna area chiusa qui');
+      } else {
+        const d = x.st.drawing && x.st.drawing.tool === 'area' && x.st.drawing.pts ? x.st.drawing : null;
+        const r = x.resolvePoint(raw, d ? d.pts[d.pts.length - 1] : null); x.st.snapInfo = r.snap;
+        if (d) d.cur = r.p;
+      }
+      x.renderOverlay();
+    },
+    down: (x, raw) => {
+      if (area.mode === 'region') {
+        const F = faceAt(areaSegs(x, raw), raw);
+        if (!F) { x.toast('Nessuna area chiusa qui: chiudi il contorno con delle linee, o usa "Contorno"'); return; }
+        addArea(x, F); x.st.drawing = { tool: 'area', face: null };
+        x.toast('Area ombreggiata');
+        return;
+      }
+      const r = x.resolvePoint(raw, null);
+      let d = x.st.drawing && x.st.drawing.tool === 'area' && x.st.drawing.pts ? x.st.drawing : null;
+      if (!d) { x.st.drawing = { tool: 'area', pts: [r.p], cur: r.p }; return; }
+      const first = d.pts[0];
+      const closeIt = d.pts.length >= 3 && x.screenDist(x.worldToScreen(r.p), x.worldToScreen(first)) < 10;
+      const last = d.pts[d.pts.length - 1];
+      if (closeIt || (d.pts.length >= 3 && x.screenDist(x.worldToScreen(r.p), x.worldToScreen(last)) < 4)) {
+        x.st.drawing = null; addArea(x, d.pts); x.toast('Area ombreggiata'); return;
+      }
+      d.pts.push(r.p);
+    },
+    preview: (x, d, px, h) => {
+      const ring = d.face || (d.pts ? d.pts.concat([d.cur]) : null);
+      if (!ring || ring.length < 2) return '';
+      let o = '';
+      if (ring.length >= 3) {
+        const sd = R.shadeD(ring, { angle: area.angle, spacing: area.spacing, cross: area.cross });
+        o += `<polygon points="${ring.map(q => `${R.f(q.x)},${R.f(q.y)}`).join(' ')}" fill="#2f6fde" fill-opacity="0.10" stroke="none" pointer-events="none"/>`;
+        if (sd) o += `<path d="${sd}" stroke="${area.color}" stroke-width="${area.width}" fill="none" pointer-events="none"/>`;
+      }
+      o += `<polyline points="${ring.map(q => `${R.f(q.x)},${R.f(q.y)}`).join(' ')}${d.face ? ` ${R.f(ring[0].x)},${R.f(ring[0].y)}` : ''}" fill="none" stroke="#2f6fde" stroke-width="${2 * px}" stroke-dasharray="${4 * px} ${3 * px}" pointer-events="none"/>`;
+      if (d.pts) o += d.pts.map(q => h.dot(q)).join('');
+      return o;
+    }
+  });
+
+  // ------------------------------------------------------------------
+  // PROSPETTIVA (W): deforma la selezione spostando i 4 angoli del suo riquadro
+  // ------------------------------------------------------------------
+  const persp = { amount: 30 };
+  // omografia che porta i 4 punti src nei 4 punti dst
+  function homography(src, dst) {
+    const A = [], bv = [];
+    for (let i = 0; i < 4; i++) {
+      const { x, y } = src[i], u = dst[i].x, v = dst[i].y;
+      A.push([x, y, 1, 0, 0, 0, -u * x, -u * y]); bv.push(u);
+      A.push([0, 0, 0, x, y, 1, -v * x, -v * y]); bv.push(v);
+    }
+    const n = 8;
+    for (let c = 0; c < n; c++) {
+      let piv = c; for (let r = c + 1; r < n; r++) if (Math.abs(A[r][c]) > Math.abs(A[piv][c])) piv = r;
+      if (Math.abs(A[piv][c]) < 1e-12) return null;
+      [A[c], A[piv]] = [A[piv], A[c]]; [bv[c], bv[piv]] = [bv[piv], bv[c]];
+      for (let r = 0; r < n; r++) if (r !== c) { const k = A[r][c] / A[c][c]; for (let j = c; j < n; j++) A[r][j] -= k * A[c][j]; bv[r] -= k * bv[c]; }
+    }
+    const h = bv.map((v, i) => v / A[i][i]);
+    return (p) => { const w = h[6] * p.x + h[7] * p.y + 1; return { x: (h[0] * p.x + h[1] * p.y + h[2]) / w, y: (h[3] * p.x + h[4] * p.y + h[5]) / w }; };
+  }
+  function perspShape(x, s, H) {
+    const c = x.clone(s);
+    if (s.type === 'arc') { const pts = G.shapePolyline(s, 48).map(H); const o = Object.assign(c, { type: 'polygon', closed: false, points: pts }); delete o.p1; delete o.p2; delete o.bulge; return o; }
+    if (s.type === 'circle') { const pts = G.shapePolyline(s, 96).slice(0, -1).map(H); const o = Object.assign(c, { type: 'polygon', closed: true, points: pts }); delete o.c; delete o.r; return o; }
+    if (s.type === 'symbol' || s.type === 'text') {
+      const p = { x: s.x, y: s.y }, q = H(p), e = 1, k = Math.sqrt(Math.abs(G.cross(G.sub(H({ x: p.x + e, y: p.y }), q), G.sub(H({ x: p.x, y: p.y + e }), q))));
+      c.x = q.x; c.y = q.y;
+      if (s.type === 'symbol') c.scale = x.fmt((s.scale || 1) * k, 4); else c.size = x.fmt((s.size || 5) * k, 3);
+      return c;
+    }
+    if (['frame', 'detail', 'image'].includes(s.type)) return c;
+    G.mapShapePoints(c, H);
+    return c;
+  }
+  function perspState(x) {
+    const d = x.st.drawing;
+    const ids = [...x.st.sel].sort().join(',');
+    if (d && d.tool === 'persp' && d.ids === ids) return d;
+    const sel = x.selectedShapes().filter(s => !['frame', 'detail', 'image'].includes(s.type));
+    if (!sel.length) { x.st.drawing = null; return null; }
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+    for (const s of sel) { const b = R.shapeBBox(s); x0 = Math.min(x0, b.x); y0 = Math.min(y0, b.y); x1 = Math.max(x1, b.x + b.w); y1 = Math.max(y1, b.y + b.h); }
+    if (x1 - x0 < 1e-6) x1 = x0 + 1; if (y1 - y0 < 1e-6) y1 = y0 + 1;
+    const src = [{ x: x0, y: y0 }, { x: x1, y: y0 }, { x: x1, y: y1 }, { x: x0, y: y1 }];
+    x.st.drawing = { tool: 'persp', ids, src, dst: src.map(G.clone), drag: -1 };
+    return x.st.drawing;
+  }
+  function perspPreset(x, kind) {
+    const d = perspState(x); if (!d) return;
+    const [a, b, c, e] = d.src, w = b.x - a.x, h = e.y - a.y, k = persp.amount / 100;
+    const dst = d.src.map(G.clone);
+    if (kind === 'back') { dst[0].x += w * k / 2; dst[1].x -= w * k / 2; dst[0].y += h * k / 2; dst[1].y += h * k / 2; }
+    if (kind === 'front') { dst[3].x += w * k / 2; dst[2].x -= w * k / 2; dst[3].y -= h * k / 2; dst[2].y -= h * k / 2; }
+    if (kind === 'left') { dst[0].y += h * k / 2; dst[3].y -= h * k / 2; dst[0].x += w * k / 2; dst[3].x += w * k / 2; }
+    if (kind === 'right') { dst[1].y += h * k / 2; dst[2].y -= h * k / 2; dst[1].x -= w * k / 2; dst[2].x -= w * k / 2; }
+    d.dst = dst;
+  }
+  function perspApply(x) {
+    const d = perspState(x); if (!d) { x.toast('Seleziona prima gli oggetti da mettere in prospettiva'); return; }
+    if (d.dst.every((q, i) => G.dist(q, d.src[i]) < 1e-9)) { x.toast('Sposta gli angoli o scegli un\'inclinazione'); return; }
+    const H = homography(d.src, d.dst); if (!H) { x.toast('Angoli non validi'); return; }
+    x.pushHistory();
+    const pg = x.page(), ids = new Set(d.ids.split(','));
+    pg.shapes = pg.shapes.map(s => ids.has(String(s.id)) ? perspShape(x, s, H) : s);
+    x.st.drawing = null;
+    x.invalidate(); x.renderAll();
+    x.toast('Prospettiva applicata');
+  }
+  register({
+    id: 'persp', label: 'Prospettiva', key: 'W', keepSel: true,
+    icon: '<path d="M7 5 L17 5 L21 19 L3 19 Z" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M12 5 L12 19 M5 12 L19 12" stroke="currentColor" stroke-width="1" stroke-dasharray="2 1.5"/><circle cx="7" cy="5" r="1.7" fill="#2f6fde"/><circle cx="17" cy="5" r="1.7" fill="#2f6fde"/>',
+    hint: 'Prospettiva: seleziona gli oggetti, poi trascina i 4 angoli del riquadro (o scegli un\'inclinazione) e premi Applica o Invio. Esc annulla.',
+    options: (x) => {
+      const d = perspState(x);
+      return `<h3>Prospettiva</h3>` + (d ? `<p class="hint">Trascina i 4 angoli blu del riquadro della selezione, oppure:</p>
+        <div class="row"><label>Inclinazione (%)</label><input type="number" data-opt="pamount" value="${persp.amount}" min="1" max="90" step="5"></div>
+        <div class="btn-row"><button data-pp="back" title="Il lato in alto si allontana">⏶ Indietro</button><button data-pp="front" title="Il lato in basso si allontana">⏷ Avanti</button></div>
+        <div class="btn-row"><button data-pp="left" title="Il lato sinistro si allontana">⏴ Sinistra</button><button data-pp="right" title="Il lato destro si allontana">⏵ Destra</button></div>
+        <div class="btn-row"><button data-pp="reset">Ripristina</button><button data-pp="apply" class="primary">Applica</button></div>
+        <p class="hint">Archi e cerchi diventano spezzate; simboli e testi seguono la posizione e la dimensione.</p>`
+        : '<p class="hint">Seleziona prima gli oggetti (strumento Seleziona), poi torna qui.</p>');
+    },
+    onClick: (x, b) => {
+      const k = b.dataset.pp; if (!k) return;
+      if (k === 'apply') { perspApply(x); return true; }
+      const d = perspState(x); if (!d) return true;
+      if (k === 'reset') d.dst = d.src.map(G.clone); else perspPreset(x, k);
+      x.renderOverlay(); return true;
+    },
+    onInput: (x, el) => { if (el.dataset.opt === 'pamount') { const v = parseFloat(el.value); if (v > 0 && v < 100) persp.amount = v; } },
+    enter: (x) => perspApply(x),
+    move: (x, raw) => {
+      const d = perspState(x); if (!d) return;
+      if (d.drag >= 0) { const r = x.resolvePoint(raw, null); d.dst[d.drag] = r.p; x.st.snapInfo = r.snap; }
+      x.renderOverlay();
+    },
+    down: (x, raw) => {
+      const d = perspState(x); if (!d) { x.toast('Seleziona prima gli oggetti'); return; }
+      const tol = (x.st.touch ? 26 : 12);
+      let bi = -1, bd = Infinity;
+      d.dst.forEach((q, i) => { const dd = x.screenDist(x.worldToScreen(q), x.worldToScreen(raw)); if (dd < bd) { bd = dd; bi = i; } });
+      d.drag = bd < tol ? bi : -1;
+    },
+    up: (x) => { const d = x.st.drawing; if (d && d.tool === 'persp') { d.drag = -1; x.st.snapInfo = null; x.renderOverlay(); } },
+    preview: (x, d, px, h) => {
+      if (!d.dst) return '';
+      const H = homography(d.src, d.dst);
+      let o = '';
+      if (H) for (const s of x.selectedShapes()) o += h.pv(perspShape(x, s, H));
+      o += `<polygon points="${d.dst.map(q => `${R.f(q.x)},${R.f(q.y)}`).join(' ')}" fill="#2f6fde" fill-opacity="0.05" stroke="#2f6fde" stroke-width="${1.5 * px}" stroke-dasharray="${5 * px} ${3 * px}" pointer-events="none"/>`;
+      const hr = (x.st.touch ? 9 : 5) * px;
+      d.dst.forEach(q => { o += `<circle cx="${R.f(q.x)}" cy="${R.f(q.y)}" r="${hr}" fill="#2f6fde" stroke="#fff" stroke-width="${px}" pointer-events="none"/>`; });
+      return o;
+    }
+  });
+
   // ------------------------------------------------------------------
   // RITAGLIA DENTRO IL CERCHIO: taglia lungo il cerchio e tiene solo la parte interna
   // ------------------------------------------------------------------

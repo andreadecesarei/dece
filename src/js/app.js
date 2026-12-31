@@ -1749,6 +1749,7 @@
       if (st.drawing && st.drawing.tool === 'polygon') finishPolygon(false);
       else if (st.drawing && st.drawing.tool === 'bezier' && st.drawing.stage >= 2) finishBezier();
       else if (st.drawing && st.drawing.tool === 'arc' && st.drawing.stage === 2) finishArc();
+      else if (extTool(st.tool) && extTool(st.tool).enter) extTool(st.tool).enter(OD.X);
       return;
     }
     if (k === 'Delete' || k === 'Backspace') {
@@ -1950,6 +1951,21 @@
     invalidate(); renderCanvas(); renderProps(); scheduleThumbs(); markDirty();
   }
 
+  // ombreggiatura a linee e contorno delle forme chiuse
+  function shadeControls(s) {
+    const sh = s.shade;
+    let h = `<div class="sub">Ombreggiatura a linee</div><label class="check"><input type="checkbox" data-k="_shade" data-rerender="1" ${sh ? 'checked' : ''}> Ombreggiatura</label>`;
+    if (sh) {
+      h += row('Angolo (°)', numIn('shade.angle', sh.angle || 0, 7.5));
+      h += row('Passo (mm)', numIn('shade.spacing', sh.spacing || 1.5, 0.25, 'min="0.2"'));
+      h += row('Spessore (mm)', numIn('shade.width', sh.width || 0.15, 0.05, 'min="0.02"'));
+      h += row('Colore', `<input type="color" data-k="shade.color" value="${sh.color || '#000000'}">`);
+      h += `<label class="check"><input type="checkbox" data-k="shade.cross" ${sh.cross ? 'checked' : ''}> Incrociato</label>`;
+    }
+    h += `<label class="check"><input type="checkbox" data-k="_outline" ${s.outline !== false ? 'checked' : ''}> Contorno visibile</label>`;
+    return h;
+  }
+
   function styleControls(shapes) {
     const s0 = shapes[0].style || {};
     const same = (k) => shapes.every(s => s.style && s.style[k] === s0[k]) ? s0[k] : '';
@@ -2022,6 +2038,7 @@
         h += row('Diametro (mm)', numIn('_diam', 2 * s.r, 0.5, 'min="0.2"'));
         h += row('Riempimento', `<select data-k="_fill" data-rerender="1">${opt('none', 'Nessuno', fm)}${opt('white', 'Bianco', fm)}${opt('color', 'Colore', fm)}${opt('hatch', 'Retinato (lato colorato)', fm)}</select>`);
         if (fm === 'color') h += row('Colore', `<input type="color" data-k="fill" value="${s.fill}">`);
+        h += shadeControls(s);
         h += `<div class="btn-row"><button data-cmd="clipCircle" title="Taglia lungo il cerchio tutto ciò che lo attraversa e tiene solo la parte interna">◯ Ritaglia dentro il cerchio</button></div>`;
         h += `<p class="hint">Ritaglia: con solo il cerchio selezionato agisce su tutto il riquadro del passo che lo contiene (o sulla pagina) e toglie ciò che sta fuori; con altri oggetti selezionati, solo su quelli. Si annulla con Ctrl+Z.</p>`;
       } else if (s.type === 'polygon') {
@@ -2032,6 +2049,7 @@
           const fm2 = s.fill === 'hatch' ? 'hatch' : fm;
           h += row('Riempimento', `<select data-k="_fill" data-rerender="1">${opt('none', 'Nessuno', fm2)}${opt('white', 'Bianco', fm2)}${opt('color', 'Colore', fm2)}${opt('hatch', 'Retinato (lato colorato)', fm2)}</select>`);
           if (fm === 'color') h += row('Colore', `<input type="color" data-k="fill" value="${s.fill}">`);
+          h += shadeControls(s);
         }
         if (s.closed && s.points.length === 4) {
           const gr = s.grid || {};
@@ -2186,6 +2204,8 @@
     if (k === '_length' && s.type === 'line') { if (v <= 0) return; s.p2 = G.add(s.p1, G.mul(G.dirFromDisp(G.dispAngle(s.p1, s.p2)), v)); return; }
     if (k === '_angle' && s.type === 'line') { const L = G.dist(s.p1, s.p2); s.p2 = G.add(s.p1, G.mul(G.dirFromDisp(v), L)); return; }
     if (k === '_span' && s.type === 'arc') { const sp = Math.max(-359, Math.min(359, v)); s.bulge = G.bulgeForSpan(G.rad(sp)); return; }
+    if (k === '_shade') { if (!(s.type === 'circle' || (s.type === 'polygon' && s.closed))) return; if (v) s.shade = s.shade || { angle: 45, spacing: 1.5, width: 0.15, color: '#000000', cross: false }; else delete s.shade; return; }
+    if (k === '_outline') { if (v) delete s.outline; else s.outline = false; return; }
     if (k === 'r' && s.type === 'circle') { if (v > 0) s.r = v; return; }
     if (k === '_diam' && s.type === 'circle') { if (v > 0) s.r = v / 2; return; }
     if (k === '_fill' && (s.type === 'polygon' || s.type === 'circle')) { s.fill = v === 'none' ? 'none' : v === 'white' ? '#ffffff' : v === 'hatch' ? 'hatch' : (s.fill && s.fill !== 'none' && s.fill !== 'hatch' && s.fill.toLowerCase() !== '#ffffff' ? s.fill : st.fillColor); return; }

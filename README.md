@@ -33,6 +33,13 @@ Editor per Windows per disegnare **diagrammi origami** ed esportarli in **SVG** 
   del passo, altrimenti sugli oggetti selezionati).
 - **Ridimensiona**: con più oggetti selezionati compaiono maniglie agli angoli del gruppo per ridimensionarlo in
   proporzione dall'angolo opposto (Alt = dal centro); nelle proprietà 50%, −10%, +10%, 200% o una percentuale a scelta.
+- **Area ombreggiata** (`A`): riempimento a linee (angolo, passo, spessore, colore, incrociato), con o senza contorno
+  e con fondo bianco opzionale. "Regione": clic dentro un'area chiusa da linee qualsiasi (si evidenzia passando sopra);
+  "Contorno": disegna il bordo punto per punto. L'ombreggiatura si può aggiungere anche a poligoni chiusi e cerchi dalle
+  proprietà; le linee sono vere linee (anche in SVG/PDF) e restano allineate tra aree vicine.
+- **Prospettiva** (`W`): con gli oggetti selezionati, trascina i 4 angoli del riquadro (o usa Indietro/Avanti/
+  Sinistra/Destra con la percentuale scelta) e premi Applica o Invio. Archi e cerchi diventano spezzate; simboli e testi
+  seguono posizione e dimensione.
 - **Strumento Bisettrice** (`I`), con tre modalità:
   - **Angolo**: punto, vertice, punto → bisettrice dal vertice;
   - **Due linee**: due linee o lati → bisettrice dell'angolo dalla parte cliccata; se sono parallele, la piega a metà tra le due;
@@ -85,7 +92,7 @@ Editor per Windows per disegnare **diagrammi origami** ed esportarli in **SVG** 
 | Tasto | Azione |
 |---|---|
 | V L C B R E P N D I K T | Seleziona, Linea, Arco, Bézier, Rettangolo, Cerchio, Poligono, Nodo, Dividi, Bisettrice, Punto, Testo |
-| Q G O X F S Z | Misura, Costruisci (assiomi), Coniglio, Taglia/Estendi, Piega lembo, Riquadro, Dettaglio |
+| Q G O X F S Z A W | Misura, Costruisci (assiomi), Coniglio, Taglia/Estendi, Piega lembo, Riquadro, Dettaglio, Area, Prospettiva |
 | M | Inverti valle ↔ monte nella selezione |
 | Ctrl+I / Ctrl+G | Importa immagine o SVG / Esporta PNG |
 | Ctrl (tenuto) | Blocco angolo |

@@ -565,6 +565,50 @@ function assert(cond, msg) { if (!cond) throw new Error('FALLITO: ' + msg); cons
     await page.keyboard.press('Escape');
   }
 
+  // 14d) area ombreggiata e prospettiva
+  {
+    const approx = (a, b, t) => Math.abs(a - b) <= (t == null ? 1e-6 : t);
+    await page.evaluate(() => {
+      const st = OD.app.st, R = OD.R; OD.app.runCmd('addPage');
+      const sh = st.doc.pages[st.pageIdx].shapes;
+      sh.push({ id: 'aq', type: 'polygon', closed: true, fill: '#ffffff', style: R.makeStyle('edge'), points: [{ x: 20, y: 20 }, { x: 120, y: 20 }, { x: 120, y: 120 }, { x: 20, y: 120 }] });
+      sh.push({ id: 'ad', type: 'line', p1: { x: 20, y: 120 }, p2: { x: 120, y: 20 }, style: R.makeStyle('valley') });
+      sh.push({ id: 'ah', type: 'line', p1: { x: 20, y: 70 }, p2: { x: 120, y: 70 }, style: R.makeStyle('mountain') });
+      st.sel.clear(); OD.app.renderAll();
+    });
+    await page.keyboard.press('a');
+    await moveTo(30, 40);
+    assert(/3750 mm²/.test(await page.textContent('#status-measure')), 'area: riconosce la regione chiusa dalle linee');
+    await clickAt(30, 40);
+    let sh = await shapes();
+    const ar = sh.find(o => o.shade);
+    assert(ar && ar.points.length === 4 && ar.outline === false && sh.indexOf(ar) === 1, 'area ombreggiata senza contorno, sotto le linee');
+    const nLines = await page.evaluate((a) => (OD.R.shapeSVG(a).match(/stroke-linecap="butt"/) ? OD.R.shadeLines(a.points, a.shade).length : 0), ar);
+    assert(nLines > 20, 'area: linee di ombreggiatura disegnate (' + nLines + ')');
+    await page.click('#tool-options [data-amode="draw"]');
+    await clickAt(130, 130); await clickAt(170, 130); await clickAt(160, 170); await clickAt(130, 130);
+    sh = await shapes();
+    assert(sh.filter(o => o.shade).length === 2 && sh.find(o => o.shade && o.points.length === 3), 'area: contorno disegnato a mano');
+    await page.evaluate(() => { const st = OD.app.st; st.sel = new Set([st.doc.pages[st.pageIdx].shapes.find(s => s.shade && s.points.length === 3).id]); OD.app.setTool('select'); OD.app.renderAll(); });
+    await page.click('#props input[data-k="_outline"]');
+    assert((await shapes()).find(o => o.shade && o.points.length === 3).outline !== false, 'area: contorno attivabile dalle proprietà');
+    await page.click('#props input[data-k="_outline"]');
+    assert((await shapes()).find(o => o.shade && o.points.length === 3).outline === false, 'area: e di nuovo disattivabile');
+    // prospettiva
+    await page.evaluate(() => { const st = OD.app.st; st.sel = new Set(['aq', 'ad']); OD.app.renderAll(); });
+    await page.keyboard.press('w');
+    await page.click('#tool-options [data-pp="back"]');
+    await page.keyboard.press('Enter');
+    sh = await shapes();
+    const pq = sh.find(o => o.id === 'aq');
+    assert(approx(pq.points[0].x, 35) && approx(pq.points[0].y, 35) && approx(pq.points[1].x, 105) && approx(pq.points[2].x, 120) && approx(pq.points[2].y, 120), 'prospettiva: il lato in alto si allontana');
+    const pd = sh.find(o => o.id === 'ad');
+    assert(approx(pd.p2.x, 105) && approx(pd.p2.y, 35), 'prospettiva: anche le pieghe seguono la deformazione');
+    await page.keyboard.press('Control+z');
+    assert(approx((await shapes()).find(o => o.id === 'aq').points[0].x, 20), 'prospettiva annullabile');
+    await page.keyboard.press('Escape'); await page.keyboard.press('Escape');
+  }
+
   // 15) copia, taglia e incolla nel punto indicato
   {
     const approx = (a, b, t) => Math.abs(a - b) <= (t == null ? 1e-6 : t);
