@@ -1,0 +1,111 @@
+{
+ "cp-libro": [],
+ "cp-armadio": [],
+ "cp-blintz": [
+  {
+   "ok": true,
+   "msg": "4 pieghe, ok",
+   "x": 70,
+   "y": 70
+  },
+  {
+   "ok": true,
+   "msg": "4 pieghe, ok",
+   "x": 95,
+   "y": 95
+  },
+  {
+   "ok": true,
+   "msg": "4 pieghe, ok",
+   "x": 45,
+   "y": 45
+  },
+  {
+   "ok": true,
+   "msg": "4 pieghe, ok",
+   "x": 95,
+   "y": 45
+  },
+  {
+   "ok": true,
+   "msg": "4 pieghe, ok",
+   "x": 45,
+   "y": 95
+  }
+ ],
+ "cp-aquilone": [],
+ "cp-bomba": [
+  {
+   "ok": true,
+   "msg": "8 pieghe, ok",
+   "x": 70,
+   "y": 70
+  }
+ ],
+ "cp-preliminare": [
+  {
+   "ok": true,
+   "msg": "8 pieghe, ok",
+   "x": 70,
+   "y": 70
+  }
+ ],
+ "cp-pesce": [
+  {
+   "ok": true,
+   "msg": "4 pieghe, ok",
+   "x": 90.71,
+   "y": 49.29
+  },
+  {
+   "ok": true,
+   "msg": "4 pieghe, ok",
+   "x": 49.29,
+   "y": 90.71
+  }
+ ],
+ "cp-uccello": [
+  {
+   "ok": true,
+   "msg": "4 pieghe, ok",
+   "x": 40.71,
+   "y": 70
+  },
+  {
+   "ok": true,
+   "msg": "8 pieghe, ok",
+   "x": 70,
+   "y": 70
+  },
+  {
+   "ok": true,
+   "msg": "4 pieghe, ok",
+   "x": 70,
+   "y": 40.71
+  },
+  {
+   "ok": true,
+   "msg": "4 pieghe, ok",
+   "x": 99.29,
+   "y": 70
+  },
+  {
+   "ok": true,
+   "msg": "4 pieghe, ok",
+   "x": 70,
+   "y": 99.29
+  },
+  {
+   "ok": true,
+   "msg": "4 pieghe, ok",
+   "x": 55.36,
+   "y": 55.36
+  },
+  {
+   "ok": true,
+   "msg": "4 pieghe, ok",
+   "x": 84.64,
+   "y": 84.64
+  }
+ ]
+}

@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8" standalone="no"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="140mm" height="140mm" viewBox="0 0 140 140" version="1.1">
+<title>Basi di partenza - Aquilone — schema</title>
+<rect x="0" y="0" width="140" height="140" fill="#ffffff"/>
+<g id="content">
+<g><path d="M 20 20 L 120 20 L 120 120 L 20 120 Z" fill="#ffffff" stroke="none"/><path d="M 20 20 L 120 20 L 120 120 L 20 120 Z" stroke="#000000" stroke-width="0.5" fill="none" stroke-linecap="round" stroke-linejoin="round"/></g>
+<g><path d="M 20 20 L 120 120" stroke="#000000" stroke-width="0.2" fill="none" stroke-linecap="round" stroke-linejoin="round"/></g>
+<g><path d="M 20 20 L 120 61.421" stroke="#000000" stroke-width="0.35" fill="none" stroke-dasharray="3 1.5" stroke-linecap="butt" stroke-linejoin="round"/></g>
+<g><path d="M 61.421 120 L 20 20" stroke="#000000" stroke-width="0.35" fill="none" stroke-dasharray="3 1.5" stroke-linecap="butt" stroke-linejoin="round"/></g>
+<g><text x="16" y="18.5" font-family="Arial, Helvetica, sans-serif" font-size="4.6" font-weight="bold" fill="#000000" text-anchor="middle" xml:space="preserve"><tspan x="16" y="18.5">A</tspan></text></g>
+<g><text x="124" y="18.5" font-family="Arial, Helvetica, sans-serif" font-size="4.6" font-weight="bold" fill="#000000" text-anchor="middle" xml:space="preserve"><tspan x="124" y="18.5">B</tspan></text></g>
+<g><text x="124" y="125" font-family="Arial, Helvetica, sans-serif" font-size="4.6" font-weight="bold" fill="#000000" text-anchor="middle" xml:space="preserve"><tspan x="124" y="125">C</tspan></text></g>
+<g><text x="16" y="125" font-family="Arial, Helvetica, sans-serif" font-size="4.6" font-weight="bold" fill="#000000" text-anchor="middle" xml:space="preserve"><tspan x="16" y="125">D</tspan></text></g>
+</g>
+</svg>

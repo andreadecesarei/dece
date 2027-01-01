@@ -1,0 +1,361 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Gli assiomi di Huzita–Hatori con Origami Diagrammer</title>
+<style>
+  @page { size: A4; margin: 16mm 15mm 16mm 15mm; }
+  :root { --blu: #2f6fde; --verde: #1e7a3c; --rosso: #d0342c; --grigio: #5f6670; }
+  body { font: 10.5pt/1.5 "Segoe UI", Arial, Helvetica, sans-serif; color: #1d2228; max-width: 182mm; margin: 0 auto; }
+  h1 { font-size: 23pt; margin: 0 0 2mm; line-height: 1.15; }
+  h2 { font-size: 15pt; margin: 9mm 0 3mm; border-bottom: 1.5px solid #d7dce3; padding-bottom: 1.5mm; break-after: avoid; }
+  h3 { font-size: 12pt; margin: 5mm 0 1.5mm; break-after: avoid; }
+  p { margin: 1.5mm 0 2.5mm; }
+  .sottotitolo { color: var(--grigio); font-size: 12pt; margin-bottom: 7mm; }
+  .nota { background: #f3f6fb; border-left: 3px solid var(--blu); padding: 2.5mm 4mm; margin: 3mm 0; }
+  .attenzione { background: #fff7e6; border-left: 3px solid #d08a00; padding: 2.5mm 4mm; margin: 3mm 0; }
+  .assioma { display: grid; grid-template-columns: 64mm 1fr; gap: 6mm; break-inside: avoid; margin: 4mm 0 7mm; }
+  .assioma img, .fig img { width: 64mm; height: 64mm; border: 1px solid #e1e5ea; border-radius: 2mm; }
+  .enunciato { font-size: 11.5pt; font-weight: 600; margin: 0 0 2mm; }
+  .tag { display: inline-block; font-size: 8.5pt; padding: 0.3mm 2mm; border-radius: 3mm; background: #eef2f8; color: #33465f; margin-right: 1.5mm; }
+  ol.clic { margin: 1mm 0 2mm; padding-left: 5mm; }
+  ol.clic li { margin: 0.6mm 0; }
+  kbd { font: 9pt Consolas, monospace; background: #f1f3f6; border: 1px solid #cfd5dd; border-bottom-width: 2px; border-radius: 1mm; padding: 0 1.2mm; }
+  .menu { font-weight: 600; color: #22446e; }
+  table { border-collapse: collapse; width: 100%; font-size: 9.5pt; margin: 3mm 0; break-inside: avoid; }
+  th, td { border: 1px solid #d7dce3; padding: 1.5mm 2mm; text-align: left; vertical-align: top; }
+  th { background: #f3f6fb; }
+  .legenda span { display: inline-flex; align-items: center; gap: 1.5mm; margin-right: 5mm; font-size: 9.5pt; }
+  .sw { display: inline-block; width: 9mm; height: 0; border-top: 2px solid; }
+  .dot { display: inline-block; width: 2.6mm; height: 2.6mm; border-radius: 50%; }
+  .schermata { width: 100%; border: 1px solid #d7dce3; border-radius: 2mm; margin: 2mm 0 1mm; }
+  .didascalia { font-size: 9pt; color: var(--grigio); margin-bottom: 4mm; }
+  .due { display: grid; grid-template-columns: 1fr 1fr; gap: 6mm; align-items: start; }
+  .salto { break-before: page; }
+  .copertina-fig { display: flex; gap: 4mm; margin: 6mm 0; }
+  .copertina-fig img { width: 42mm; height: 42mm; border: 1px solid #e1e5ea; border-radius: 2mm; }
+  .formula { font-family: "Cambria Math", "Times New Roman", serif; font-size: 11.5pt; }
+  @media screen and (max-width: 700px) {
+    body { font-size: 15px; padding: 0 12px; }
+    h1 { font-size: 26px; }
+    .copertina-fig, .figs { flex-wrap: wrap; }
+    .copertina-fig img { width: calc(50% - 2mm); height: auto; aspect-ratio: 1; }
+    table { display: block; overflow-x: auto; }
+    img.schermata { max-width: 100%; height: auto; }
+    .assioma, .due { display: block; } .assioma img, .fig img { width: 70vw; height: 70vw; }
+  }
+</style>
+</head>
+<body>
+
+<h1>Gli assiomi di Huzita–Hatori</h1>
+<div class="sottotitolo">Che cosa sono, come funzionano e come usarli con lo strumento <b>Costruisci</b> di Origami Diagrammer</div>
+
+<div class="copertina-fig">
+  <img src="fig/a2.svg" alt=""><img src="fig/a5.svg" alt=""><img src="fig/a6.svg" alt=""><img src="fig/app-trisezione.svg" alt="">
+</div>
+
+<p>Tutte le figure di questa guida sono state disegnate <b>con il programma</b>. Le pieghe sono state costruite con lo
+strumento Costruisci, cliccando sui punti e sulle linee come descritto nelle pagine seguenti. Con il pulsante <b>Apri le figure nel programma</b>, in alto, le apri come nuovo progetto per provare le
+costruzioni (una figura per pagina).</p>
+
+
+<div class="legenda" style="margin-top:4mm">
+  <b style="margin-right:4mm">Legenda delle figure:</b>
+  <span><i class="dot" style="background:var(--rosso)"></i>punti dati</span>
+  <span><i class="sw" style="border-color:var(--blu)"></i>linee date</span>
+  <span><i class="sw" style="border-top:2px dashed #000"></i>piega trovata</span>
+  <span><i class="sw" style="border-top:2px dashed #8c8c8c"></i>altre soluzioni</span>
+  <span><i class="dot" style="border:1.5px solid var(--verde);background:#fff"></i>dove arriva il punto</span>
+</div>
+
+<h2>1. Che cosa sono</h2>
+<p>Quando pieghi un foglio e lo appiattisci, la piega è una <b>linea retta</b>. Il foglio da una parte della piega viene
+<b>riflesso</b>, come in uno specchio, sull’altra parte. Per piegare <i>con precisione</i>, senza misurare, devi decidere
+dove va la piega allineando cose che vedi già sul foglio: un angolo su un altro angolo, un bordo su una piega, un punto
+su una linea…</p>
+<p>Gli <b>assiomi di Huzita–Hatori</b> sono l’elenco completo dei modi in cui <b>una sola piega</b> può essere
+determinata allineando <b>punti</b> (angoli, intersezioni di pieghe, segni) e <b>linee</b> (bordi del foglio o pieghe già
+fatte). Sono sette: ogni volta che in un diagramma leggi “porta questo angolo su quella piega”, stai usando uno di
+questi assiomi.</p>
+
+<h3>Un po’ di storia</h3>
+<ul>
+  <li><b>1936</b>: Margherita Piazzolla Beloch mostra che con una piega particolare (quella che oggi chiamiamo
+    assioma 6) si possono risolvere le equazioni di terzo grado.</li>
+  <li><b>1986–1989</b>: Jacques Justin descrive per primo tutti e sette i modi di piegare.</li>
+  <li><b>1989</b>: Humiaki Huzita presenta sei operazioni al primo convegno internazionale di scienza dell’origami, a
+    Ferrara. Per anni sono note come “assiomi di Huzita”.</li>
+  <li><b>2001</b>: Koshiro Hatori trova la settima operazione, sfuggita all’elenco di Huzita.</li>
+  <li><b>2003</b>: Robert J. Lang dimostra che i sette assiomi sono <b>completi</b>: non esiste un altro modo di
+    definire una singola piega allineando punti e linee.</li>
+</ul>
+
+<h3>Perché sono importanti</h3>
+<p>Con riga e compasso si risolvono solo problemi “di secondo grado”: si trovano metà, bisettrici, radici quadrate.
+Gli assiomi 1–5 e 7 fanno esattamente le stesse cose. L’<b>assioma 6</b> invece risolve le equazioni di <b>terzo
+grado</b>. Con la carta si possono quindi fare due cose impossibili con riga e compasso: <b>dividere un angolo in tre
+parti uguali</b> e <b>costruire ∛2</b>, cioè duplicare il cubo. Le trovi entrambe nel capitolo 4.</p>
+
+<h3>Due idee chiave</h3>
+<p><b>Portare un punto su un altro</b> significa piegare lungo l’<i>asse</i> del segmento che li unisce: tutti i punti
+della piega sono alla stessa distanza dai due punti. <b>Portare un punto su una linea</b> lascia invece molta libertà.
+Tutte le pieghe che lo fanno sono le <i>tangenti a una parabola</i> che ha quel punto come fuoco e quella linea come
+direttrice. Gli assiomi 5, 6 e 7 scelgono una di queste tangenti aggiungendo un’altra condizione, e questo spiega il
+numero delle loro soluzioni.</p>
+
+<h2>2. Lo strumento Costruisci</h2>
+<div class="due" style="grid-template-columns: 62mm 1fr">
+  <div>
+    <img class="schermata" src="fig/uso-pannello.png" alt="Pannello dello strumento Costruisci">
+    <div class="didascalia">Il pannello dello strumento: la costruzione scelta, fin dove prolungare la piega e lo stile della
+      nuova linea.</div>
+  </div>
+  <div>
+    <h3>Dove si trova</h3>
+    <p>È tra gli strumenti a sinistra, con l’icona di due punti e una linea tratteggiata, oppure con il tasto <kbd>G</kbd>.
+      Su Android è nella barra degli strumenti in basso; le sue opzioni sono nel pannello <span class="menu">Opzioni</span>.</p>
+    <h3>Come si usa, in generale</h3>
+    <ol class="clic">
+      <li>Nel menu <span class="menu">Costruzione</span> scegli l’assioma.</li>
+      <li>Clicca gli elementi <b>nell’ordine</b> indicato in basso nella barra di stato, per esempio “scegli il punto da
+        portare”, poi “la linea di arrivo”.</li>
+      <li>Per un <b>punto</b>, clicca vicino a un vertice, a un’intersezione, a un punto medio o a un punto di riferimento:
+        il clic si aggancia. Per una <b>linea</b>, clicca su una piega o su un lato dritto del foglio. Conta tutta la retta,
+        non solo il tratto disegnato.</li>
+      <li>Mentre scegli l’ultimo elemento vedi già l’<b>anteprima</b> della piega e il numero di soluzioni.</li>
+      <li>Se le soluzioni sono più di una, dopo l’ultimo clic tutte restano disegnate: <b>clicca vicino a quella che
+        vuoi</b>. La più vicina al puntatore è evidenziata.</li>
+    </ol>
+  </div>
+</div>
+<h3>Le opzioni</h3>
+<ul>
+  <li><b>Prolunga fino a</b>: come diventa linea la piega, che in teoria è una retta infinita.
+    <i>Bordo carta</i> la ferma ai bordi del foglio (le forme chiuse) ed è la scelta normale. <i>Prima linea</i> la ferma
+    alla prima linea che incontra, utile per i <b>segni brevi</b>. <i>Fissa</i> le dà una lunghezza in mm da ciascuna parte.</li>
+  <li><b>Stile nuove linee</b>: valle, monte, piega segnata, guida… Per le costruzioni di supporto conviene
+    <i>Piega segnata</i> o <i>Linea guida</i>, per la piega vera <i>Piega a valle</i> o <i>a monte</i>. Puoi cambiarlo
+    anche dopo, selezionando la linea.</li>
+  <li><b>Parallela a una linea</b>: una costruzione in più. Prende una linea e un punto. Senza distanza la parallela
+    passa per il punto; con una distanza in mm si mette dalla parte del punto. La distanza accetta espressioni come
+    <code>100/3</code>.</li>
+</ul>
+<div class="attenzione"><b>Suggerimenti.</b> <kbd>Esc</kbd> annulla la costruzione in corso. Una piega costruita è una
+linea come le altre: puoi selezionarla, cambiarle il tipo o spezzarla. Con lo strumento <b>Misura</b> (<kbd>Q</kbd>)
+puoi verificare il risultato: le misure vengono mostrate anche come frazioni del lato e riconoscono valori come
+<span class="formula">√2−1</span> o <span class="formula">1/3</span>. Se la barra di stato dice “Nessuna soluzione”, gli
+elementi scelti non permettono quella piega: è normale, per esempio, nell’assioma 5 quando la linea è troppo lontana.</div>
+
+<div class="due" style="grid-template-columns: 1.3fr 1fr; break-inside: avoid"><img class="schermata" src="fig/uso-scelta-soluzioni.png" alt="Scelta tra due soluzioni">
+<div class="didascalia" style="margin-top:3mm">Assioma 3 su due linee che si incontrano: dopo il secondo clic restano disegnate entrambe le
+bisettrici; quella evidenziata è la più vicina al puntatore e diventa la piega con il clic successivo.</div></div>
+
+<h2 class="salto">3. I sette assiomi</h2>
+
+<div class="assioma">
+  <img src="fig/a1.svg" alt="">
+  <div>
+    <h3>Assioma 1 · Per due punti</h3>
+    <p class="enunciato">Dati due punti P e Q, c’è una sola piega che passa per entrambi.</p>
+    <p><span class="tag">1 soluzione</span><span class="tag">riga: la retta per due punti</span></p>
+    <p>È la piega più semplice: arrotoli il foglio finché la piega passa sui due punti e premi. Serve per le
+      <b>diagonali</b> e per collegare due riferimenti già segnati.</p>
+    <p><b>Nel programma:</b> <span class="menu">1 · Per due punti</span></p>
+    <ol class="clic"><li>clic sul primo punto (P);</li><li>clic sul secondo punto (Q).</li></ol>
+  </div>
+</div>
+
+<div class="assioma">
+  <img src="fig/a2.svg" alt="">
+  <div>
+    <h3>Assioma 2 · Punto su punto</h3>
+    <p class="enunciato">Dati due punti P e Q, c’è una sola piega che porta P su Q.</p>
+    <p><span class="tag">1 soluzione</span><span class="tag">l’asse del segmento PQ</span></p>
+    <p>La piega è perpendicolare al segmento PQ e passa per il suo punto medio. È il modo più comune di trovare una
+      <b>metà</b>: un angolo sull’angolo vicino divide il lato a metà. La freccia della figura è il simbolo che userai nel
+      diagramma per dire “porta P su Q”.</p>
+    <p><b>Nel programma:</b> <span class="menu">2 · Punto su punto</span></p>
+    <ol class="clic"><li>clic sul punto da portare (P);</li><li>clic sul punto di arrivo (Q).</li></ol>
+  </div>
+</div>
+
+<div class="assioma">
+  <img src="fig/a3.svg" alt="">
+  <div>
+    <h3>Assioma 3 · Linea su linea</h3>
+    <p class="enunciato">Date due linee L₁ e L₂, c’è una piega che porta L₁ su L₂.</p>
+    <p><span class="tag">2 soluzioni se si incontrano</span><span class="tag">1 se parallele</span><span class="tag">le bisettrici</span></p>
+    <p>Se le linee si incontrano, le pieghe sono le due <b>bisettrici</b> degli angoli che formano, perpendicolari tra
+      loro. Si usa per dividere a metà un angolo, per esempio un bordo sulla diagonale nella base dell’aquilone.</p>
+    <p><b>Nel programma:</b> <span class="menu">3 · Linea su linea</span></p>
+    <ol class="clic"><li>clic sulla prima linea;</li><li>clic sulla seconda linea;</li><li>se le soluzioni sono due, clic vicino alla bisettrice voluta.</li></ol>
+  </div>
+</div>
+
+<div class="assioma">
+  <img src="fig/a3b.svg" alt="">
+  <div>
+    <h3>Assioma 3 con linee parallele</h3>
+    <p>Se L₁ e L₂ sono parallele, la soluzione è una sola: la linea <b>a metà strada</b> tra le due. Portare un lato
+      del foglio sul lato opposto dà la piega a metà del foglio, ed è il caso più frequente in assoluto.</p>
+    <p>Nel programma non cambia niente: il risultato è unico e la piega viene creata subito.</p>
+  </div>
+</div>
+
+<div class="assioma">
+  <img src="fig/a4.svg" alt="">
+  <div>
+    <h3>Assioma 4 · Perpendicolare per un punto</h3>
+    <p class="enunciato">Dati un punto P e una linea L, c’è una sola piega perpendicolare a L che passa per P.</p>
+    <p><span class="tag">1 soluzione</span><span class="tag">la perpendicolare</span></p>
+    <p>Pieghi la linea L su se stessa, facendo scorrere la piega finché passa per P. Serve per “trasportare” un
+      riferimento da un lato all’altro: un punto segnato su un bordo diventa una piega che attraversa tutto il foglio.</p>
+    <p><b>Nel programma:</b> <span class="menu">4 · Perpendicolare per un punto</span></p>
+    <ol class="clic"><li>clic sulla linea L;</li><li>clic sul punto P.</li></ol>
+  </div>
+</div>
+
+<div class="assioma">
+  <img src="fig/a5.svg" alt="">
+  <div>
+    <h3>Assioma 5 · Punto su linea, per un punto</h3>
+    <p class="enunciato">Dati due punti P₁ e P₂ e una linea L, c’è una piega che passa per P₂ e porta P₁ su L.</p>
+    <p><span class="tag">0, 1 o 2 soluzioni</span><span class="tag">circonferenza ∩ retta</span></p>
+    <p>La piega passa per P₂, quindi P₁ ruota attorno a P₂ e resta sulla circonferenza di centro P₂ e raggio P₁P₂.
+      Dove la circonferenza taglia L ci sono i punti di arrivo P₁′ e P₁″: due, uno solo (tangente) o nessuno (L troppo
+      lontana). È la piega che fa “cadere” un angolo su una piega ruotando attorno a un punto fisso, per esempio
+      nella costruzione del triangolo equilatero.</p>
+    <p><b>Nel programma:</b> <span class="menu">5 · Punto su linea, per un punto</span></p>
+    <ol class="clic"><li>clic sul punto da portare (P₁);</li><li>clic sulla linea di arrivo (L);</li><li>clic sul punto per cui passa la piega (P₂);</li><li>se le soluzioni sono due, clic vicino a quella voluta.</li></ol>
+  </div>
+</div>
+
+<div class="assioma">
+  <img src="fig/a6.svg" alt="">
+  <div>
+    <h3>Assioma 6 · Due punti su due linee</h3>
+    <p class="enunciato">Dati due punti P₁, P₂ e due linee L₁, L₂, c’è una piega che porta contemporaneamente P₁ su L₁
+      e P₂ su L₂.</p>
+    <p><span class="tag">da 0 a 3 soluzioni</span><span class="tag">equazione di terzo grado</span></p>
+    <p>È l’assioma più potente, la “piega di Beloch”. Cerchi una piega che sia tangente a due parabole insieme, e le
+      tangenti comuni a due parabole sono date da un’equazione di <b>terzo grado</b>: per questo le soluzioni possono
+      essere fino a tre. A mano si fa per tentativi, facendo scorrere il foglio finché i due punti toccano insieme le
+      loro linee. Nel programma la soluzione è calcolata numericamente e trovi tutte quelle che esistono.</p>
+    <p><b>Nel programma:</b> <span class="menu">6 · Due punti su due linee</span></p>
+    <ol class="clic"><li>clic sul primo punto (P₁) e poi sulla sua linea di arrivo (L₁);</li><li>clic sul secondo punto (P₂) e poi sulla sua linea di arrivo (L₂);</li><li>clic vicino alla soluzione voluta.</li></ol>
+  </div>
+</div>
+
+<div class="assioma">
+  <img src="fig/a7.svg" alt="">
+  <div>
+    <h3>Assioma 7 · Punto su linea, perpendicolare a una linea</h3>
+    <p class="enunciato">Dati un punto P e due linee L₁ e L₂, c’è una piega perpendicolare a L₂ che porta P su L₁.</p>
+    <p><span class="tag">0 o 1 soluzione</span><span class="tag">l’assioma di Hatori</span></p>
+    <p>È quello trovato da Hatori nel 2001. La piega è perpendicolare a L₂, quindi P si sposta parallelamente a L₂ finché
+      incontra L₁. Se L₁ è parallela a L₂, P non la raggiunge mai e non c’è soluzione. Serve per pieghe “guidate”: il lato
+      ripiegato resta allineato a una direzione data.</p>
+    <p><b>Nel programma:</b> <span class="menu">7 · Punto su linea, ⟂ a una linea</span></p>
+    <ol class="clic"><li>clic sul punto da portare (P);</li><li>clic sulla linea di arrivo (L₁);</li><li>clic sulla linea a cui la piega è perpendicolare (L₂).</li></ol>
+  </div>
+</div>
+
+<h3>Riepilogo</h3>
+<table>
+  <tr><th>#</th><th>Dati (ordine dei clic)</th><th>La piega…</th><th>Soluzioni</th><th>Equivalente geometrico</th></tr>
+  <tr><td>1</td><td>punto, punto</td><td>passa per i due punti</td><td>1</td><td>retta per due punti</td></tr>
+  <tr><td>2</td><td>punto, punto</td><td>porta il primo sul secondo</td><td>1</td><td>asse del segmento</td></tr>
+  <tr><td>3</td><td>linea, linea</td><td>porta una linea sull’altra</td><td>2 (1 se parallele)</td><td>bisettrici / mediana</td></tr>
+  <tr><td>4</td><td>linea, punto</td><td>è perpendicolare alla linea e passa per il punto</td><td>1</td><td>perpendicolare</td></tr>
+  <tr><td>5</td><td>punto, linea, punto</td><td>porta il punto sulla linea passando per l’altro</td><td>0–2</td><td>circonferenza ∩ retta</td></tr>
+  <tr><td>6</td><td>punto, linea, punto, linea</td><td>porta i due punti sulle due linee</td><td>0–3</td><td>tangente comune a due parabole (cubica)</td></tr>
+  <tr><td>7</td><td>punto, linea, linea</td><td>porta il punto sulla prima linea, ⟂ alla seconda</td><td>0–1</td><td>tangente a una parabola in una direzione</td></tr>
+</table>
+
+<h2 class="salto">4. Tre costruzioni da provare</h2>
+
+<div class="assioma">
+  <img src="fig/app-terzi.svg" alt="">
+  <div>
+    <h3>Dividere un lato in tre parti</h3>
+    <p>Con gli assiomi semplici si trovano tutte le frazioni. Ecco i terzi, in quattro pieghe:</p>
+    <ol class="clic">
+      <li><b>①</b> Assioma 1: la diagonale, dall’angolo in basso a sinistra a quello in alto a destra.</li>
+      <li><b>②</b> Assioma 3: il lato in alto sul lato in basso. Basta un segno sul bordo destro, che dà il punto medio M
+        (con <i>Prolunga fino a: Prima linea</i> o <i>Fissa</i> ottieni un segno breve).</li>
+      <li><b>③</b> Assioma 1: dall’angolo in alto a sinistra a M. Questa linea taglia la diagonale in <b>X</b>.</li>
+      <li><b>④</b> Assioma 4: la perpendicolare al lato in basso passante per X. Il lato è diviso in 2/3 e 1/3.</li>
+    </ol>
+    <p>Lo stesso schema, con M a 1/n del lato, dà 1/(n+1): è il metodo delle diagonali.</p>
+  </div>
+</div>
+
+<div class="assioma">
+  <img src="fig/app-trisezione.svg" alt="">
+  <div>
+    <h3>Dividere un angolo in tre (metodo di Abe)</h3>
+    <p>Impossibile con riga e compasso, facile con la carta grazie all’assioma 6. L’angolo θ è tra il lato in basso
+      e la linea L (qui θ = 60°).</p>
+    <ol class="clic">
+      <li>Due parallele al lato in basso, <b>m</b> e <b>n</b>, alla stessa distanza (qui 25 e 50 mm): costruzione
+        <i>Parallela a una linea</i> con la distanza. Sul lato sinistro, A è il vertice, E sta su m e P su n.</li>
+      <li>Assioma 6: porta <b>A su m</b> e <b>P su L</b>. Delle tre soluzioni scegli quella che porta A dentro il foglio.</li>
+      <li>Le immagini A′ ed E′ (cerchietti verdi) stanno sulle due trisettrici: costruiscile con l’assioma 1, da A
+        ad A′ e da A ad E′.</li>
+    </ol>
+    <p>Misura con lo strumento Misura: gli angoli sono di 20°, 40° e 60°.</p>
+  </div>
+</div>
+
+<div class="assioma">
+  <img src="fig/app-cubica.svg" alt="">
+  <div>
+    <h3>La radice cubica di 2 (metodo di Messer)</h3>
+    <p>Il problema della duplicazione del cubo, anche questo impossibile con riga e compasso:</p>
+    <ol class="clic">
+      <li>Dividi il foglio in tre strisce orizzontali uguali: <i>Parallela a una linea</i> a <code>100/3</code> e
+        <code>200/3</code> mm dal lato in basso. Q è dove la piega più bassa incontra il lato sinistro.</li>
+      <li>Assioma 6: porta l’angolo <b>C</b> (in basso a sinistra) sul <b>lato destro</b> e <b>Q</b> sulla
+        <b>piega più alta</b>.</li>
+      <li>C′ divide il lato destro in due parti il cui rapporto è
+        <span class="formula">∛2 ≈ 1,2599</span>. Nella figura costruita dal programma risulta
+        <b>1,259921</b>.</li>
+    </ol>
+  </div>
+</div>
+
+<h2>5. Dalla costruzione al diagramma</h2>
+<ul>
+  <li>Costruisci le pieghe di supporto come <i>Piega segnata</i> o <i>Linea guida</i> e la piega del passo come
+    <i>Piega a valle</i> o <i>a monte</i>. Se sbagli, cambia il tipo dalla barra rapida o dalle proprietà.</li>
+  <li>Aggiungi la freccia giusta dalla tavolozza dei simboli (piega a valle, piega e riapri…) e, se serve, un
+    <i>Punto di riferimento</i> (<kbd>K</kbd>) dove la carta deve arrivare.</li>
+  <li>Le pieghe che portano un lembo da una parte si possono poi eseguire con <b>Piega lembo</b> (<kbd>F</kbd>), che
+    ribalta davvero la carta lungo la piega costruita.</li>
+  <li>Su Android tutto funziona con i tocchi: i punti si agganciano anche al dito, e i clic di scelta tra le soluzioni
+    sono tocchi vicino alla linea voluta.</li>
+</ul>
+
+<h2>6. Se qualcosa non va</h2>
+<table>
+  <tr><th>Problema</th><th>Causa e rimedio</th></tr>
+  <tr><td>Il clic su una linea non viene accettato</td><td>Lo strumento vuole una linea dritta: piega, segmento o lato di
+    un poligono. Archi, curve di Bézier e cerchi non valgono come linee.</td></tr>
+  <tr><td>Il punto non va dove voglio</td><td>Il clic si aggancia all’elemento più vicino. Ingrandisci la vista o
+    tieni premuto <kbd>Alt</kbd> per un punto libero. Se il punto non esiste ancora, crealo prima (per esempio con
+    un’intersezione di pieghe o con lo strumento Punto).</td></tr>
+  <tr><td>“Nessuna soluzione”</td><td>La configurazione non lo permette: assioma 5 con la linea troppo lontana,
+    assioma 7 con le due linee parallele, assioma 6 in certe posizioni.</td></tr>
+  <tr><td>La piega è troppo corta o troppo lunga</td><td>Cambia <i>Prolunga fino a</i>. <i>Bordo carta</i> richiede una
+    forma chiusa (il foglio) attorno alla costruzione.</td></tr>
+  <tr><td>Ho scelto la soluzione sbagliata</td><td><kbd>Ctrl</kbd>+<kbd>Z</kbd> (o ↶) e ripeti, cliccando vicino all’altra
+    linea tratteggiata.</td></tr>
+</table>
+
+<p style="margin-top:8mm;color:var(--grigio);font-size:9pt">Guida generata con Origami Diagrammer. Le figure si
+rigenerano con <code>node docs/guida-assiomi/genera-figure.js</code> e il PDF con
+<code>node docs/guida-assiomi/genera-pdf.js</code>.</p>
+</body>
+</html>

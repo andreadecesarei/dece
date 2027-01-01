@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8" standalone="no"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="140mm" height="140mm" viewBox="0 0 140 140" version="1.1">
+<title>Assiomi di Huzita–Hatori - 7 · Punto su linea, ⟂ a una linea</title>
+<rect x="0" y="0" width="140" height="140" fill="#ffffff"/>
+<g id="content">
+<g><path d="M 20 20 L 120 20 L 120 120 L 20 120 Z" fill="#ffffff" stroke="none"/><path d="M 20 20 L 120 20 L 120 120 L 20 120 Z" stroke="#000000" stroke-width="0.5" fill="none" stroke-linecap="round" stroke-linejoin="round"/></g>
+<g><path d="M 60 20 L 110 120" stroke="#2f6fde" stroke-width="0.45" fill="none" stroke-linecap="round" stroke-linejoin="round"/></g>
+<g><path d="M 20 55 L 120 55" stroke="#2f6fde" stroke-width="0.45" fill="none" stroke-linecap="round" stroke-linejoin="round"/></g>
+<g><path d="M 36.25 92 A 1.25 1.25 0 1 1 33.75 92 A 1.25 1.25 0 1 1 36.25 92 Z" fill="#d0342c" stroke="none"/><path d="M 36.25 92 A 1.25 1.25 0 1 1 33.75 92 A 1.25 1.25 0 1 1 36.25 92 Z" stroke="#d0342c" stroke-width="0.25" fill="none" stroke-linecap="round" stroke-linejoin="round"/></g>
+<g><text x="30" y="89" font-family="Arial, Helvetica, sans-serif" font-size="4.6" font-weight="bold" fill="#000000" text-anchor="middle" xml:space="preserve"><tspan x="30" y="89">P</tspan></text></g>
+<g><text x="72" y="30" font-family="Arial, Helvetica, sans-serif" font-size="4.6" font-weight="bold" fill="#000000" text-anchor="start" xml:space="preserve"><tspan x="72" y="30">L₁</tspan></text></g>
+<g><text x="23" y="51" font-family="Arial, Helvetica, sans-serif" font-size="4.6" font-weight="bold" fill="#000000" text-anchor="start" xml:space="preserve"><tspan x="23" y="51">L₂</tspan></text></g>
+<g><path d="M 65.5 20 L 65.5 120" stroke="#000000" stroke-width="0.35" fill="none" stroke-dasharray="3 1.5" stroke-linecap="butt" stroke-linejoin="round"/></g>
+<g><path d="M 97.25 92 A 1.25 1.25 0 1 1 94.75 92 A 1.25 1.25 0 1 1 97.25 92 Z" fill="#ffffff" stroke="none"/><path d="M 97.25 92 A 1.25 1.25 0 1 1 94.75 92 A 1.25 1.25 0 1 1 97.25 92 Z" stroke="#1e7a3c" stroke-width="0.45" fill="none" stroke-linecap="round" stroke-linejoin="round"/></g>
+<g><text x="102" y="94" font-family="Arial, Helvetica, sans-serif" font-size="4.6" font-weight="bold" fill="#1e7a3c" text-anchor="middle" xml:space="preserve"><tspan x="102" y="94">P′</tspan></text></g>
+<g><path d="M 37 90.5 A 32.3 32.3 0 0 1 94 90.8" stroke="#000000" stroke-width="0.3" fill="none" stroke-linecap="round" stroke-linejoin="round"/><polygon points="94,90.8 91.901,89.002 93.529,88.077" fill="#000000" stroke="#000000" stroke-width="0.3" stroke-linejoin="miter"/></g>
+</g>
+</svg>

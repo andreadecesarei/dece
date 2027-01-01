@@ -1738,6 +1738,7 @@
     if (k === ' ') { st.space = true; e.preventDefault(); return; }
     if (k === 'Escape') {
       if (!$('#modal').classList.contains('hidden')) { closeModal(false); return; }
+      if (closeGuide()) return;
       if ($('#ctx-menu') && !$('#ctx-menu').classList.contains('hidden')) { hideCtxMenu(); return; }
       if (st.pasting) { cancelPaste(); return; }
       if (st.drawing) { st.drawing = null; renderOverlay(); }
@@ -2550,7 +2551,72 @@
     const t = $('#toast'); t.textContent = msg; t.classList.remove('hidden');
     clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.add('hidden'), 2600);
   }
+  // ------------------------------------------------------------------
+  // Aiuto: menu, guida rapida e guide illustrate (src/guide, create da docs/copia-guide.js)
+  // ------------------------------------------------------------------
+  const GUIDES = {
+    assiomi: { title: 'Gli assiomi di Huzita–Hatori', desc: 'Che cosa sono e come usarli con lo strumento Costruisci' },
+    basi: { title: 'Le basi di partenza', desc: 'Libro, aquilone, bomba d\'acqua, preliminare, pesce, uccello…: schemi, passi e come disegnarle' }
+  };
+  let guideKey = null;
   function showHelp() {
+    openModal(`<h2>Aiuto</h2><div class="help-menu">
+        <button data-help="quick"><b>Guida rapida</b><small>Tasti, gesti e comandi principali</small></button>
+        ${Object.entries(GUIDES).map(([k, g]) => `<button data-help="${k}"><b>${esc(g.title)}</b><small>${esc(g.desc)}</small></button>`).join('')}
+      </div>
+      <div class="actions"><button data-modal="cancel">Chiudi</button></div>`);
+  }
+  $('#modal').addEventListener('click', (e) => {
+    if (e.target.closest('[data-help-back]')) { showHelp(); return; }
+    const b = e.target.closest('[data-help]');
+    if (!b) return;
+    const k = b.dataset.help;
+    if (k === 'quick') showQuickHelp(); else { closeModal(false); openGuide(k); }
+  });
+  function openGuide(k) {
+    const g = GUIDES[k];
+    if (!g) return;
+    guideKey = k;
+    $('#guide-title').textContent = g.title;
+    $('#guide-frame').src = `guide/${k}/index.html`;
+    $('#guide').classList.remove('hidden');
+  }
+  function closeGuide() {
+    if ($('#guide').classList.contains('hidden')) return false;
+    $('#guide').classList.add('hidden');
+    $('#guide-frame').src = 'about:blank';
+    guideKey = null;
+    return true;
+  }
+  const guideOpen = () => !$('#guide').classList.contains('hidden');
+  // Esc dentro la guida (l'iframe riceve i tasti quando ha il fuoco)
+  $('#guide-frame').addEventListener('load', () => {
+    try { $('#guide-frame').contentWindow.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeGuide(); }); } catch (err) { /* ignora */ }
+  });
+  $('#guide-close').addEventListener('click', closeGuide);
+  function loadGuideProject(k) {
+    const have = () => window.OD_GUIDE_PROJECTS && window.OD_GUIDE_PROJECTS[k];
+    if (have()) return Promise.resolve(have());
+    return new Promise((resolve, reject) => {
+      const sc = document.createElement('script');
+      sc.src = `guide/${k}/progetto.js`;
+      sc.onload = () => (have() ? resolve(have()) : reject(new Error('progetto mancante')));
+      sc.onerror = () => reject(new Error('file non trovato'));
+      document.head.appendChild(sc);
+    });
+  }
+  $('#guide-open').addEventListener('click', async () => {
+    const k = guideKey;
+    if (!k) return;
+    if (st.dirty && !(await confirmDialog('Ci sono modifiche non salvate. Aprire le figure della guida al loro posto?', 'Apri'))) return;
+    try {
+      const text = await loadGuideProject(k);
+      closeGuide();
+      loadFromText(text, null);
+    } catch (err) { toast('Impossibile aprire le figure: ' + err.message); }
+  });
+
+  function showQuickHelp() {
     const touchRows = document.documentElement.classList.contains('mobile') ? [
       ['Due dita', 'Sposta la vista e ingrandisci (pizzica)'],
       ['∠ (pulsante)', 'Blocco angolo: equivale a tenere premuto Ctrl'],
@@ -2587,7 +2653,7 @@
     ]);
     openModal(`<h2>Guida rapida</h2><table>${rows.map(r => `<tr><td>${r[0]}</td><td>${r[1]}</td></tr>`).join('')}</table>
       <p class="hint">Simboli: trascinali dalla tavolozza a destra. Selezionato un simbolo, usa la maniglia verde per ruotarlo (Ctrl = a passi) e quella quadrata per scalarlo.</p>
-      <div class="actions"><button class="accent" data-modal="cancel">Chiudi</button></div>`);
+      <div class="actions"><button data-help-back>← Aiuto</button><button class="accent" data-modal="cancel">Chiudi</button></div>`);
   }
 
   // ------------------------------------------------------------------
@@ -2653,6 +2719,6 @@
 
   // Interfaccia minima per test automatici e debug
   window.OD.app = { st, settings, setTool, renderAll, exportPage: () => R.exportPage(st.doc, page()), exportMulti: (m) => R.exportMulti(st.doc, m), pdfHtml: (all) => R.pdfHtml(st.doc, all === false ? [page()] : st.doc.pages), loadFromText, zoomFit, runCmd, ext: EXT,
-    zoomAt, applyView, refreshMove, showCtxMenu, hideCtxMenu, scaleSelection, scaleShape, applyPreset, swapSymbol, presetChips, symbolChips, closeModal, confirmDialog, toast, isDirty: () => st.dirty, docJson: () => JSON.stringify(st.doc),
+    zoomAt, applyView, refreshMove, showCtxMenu, hideCtxMenu, scaleSelection, scaleShape, applyPreset, swapSymbol, presetChips, symbolChips, closeModal, confirmDialog, toast, showHelp, showQuickHelp, openGuide, closeGuide, guideOpen, isDirty: () => st.dirty, docJson: () => JSON.stringify(st.doc),
     restoreDoc: (text) => { loadFromText(text, null); markDirty(true); }, svg };
 })();

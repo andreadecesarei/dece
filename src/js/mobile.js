@@ -292,6 +292,7 @@
     App.addListener('pause', autosave);
     App.addListener('backButton', async () => {
       if (!$('#modal').classList.contains('hidden')) { A.closeModal(false); return; }
+      if (A.closeGuide()) return;
       if (anyPanel()) { closePanels(); return; }
       if (document.activeElement && document.activeElement !== document.body) { document.activeElement.blur(); return; }
       if (st.drawing) { key('Escape'); return; }

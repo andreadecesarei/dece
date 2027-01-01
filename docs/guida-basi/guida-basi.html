@@ -1,0 +1,311 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Le basi di partenza con Origami Diagrammer</title>
+<style>
+  @page { size: A4; margin: 16mm 15mm 16mm 15mm; }
+  :root { --blu: #2f6fde; --verde: #1e7a3c; --rosso: #d0342c; --grigio: #5f6670; }
+  body { font: 10.5pt/1.5 "Segoe UI", Arial, Helvetica, sans-serif; color: #1d2228; max-width: 182mm; margin: 0 auto; padding: 0 3mm; }
+  h1 { font-size: 23pt; margin: 0 0 2mm; line-height: 1.15; }
+  h2 { font-size: 15pt; margin: 9mm 0 3mm; border-bottom: 1.5px solid #d7dce3; padding-bottom: 1.5mm; break-after: avoid; }
+  h3 { font-size: 12pt; margin: 5mm 0 1.5mm; break-after: avoid; }
+  p { margin: 1.5mm 0 2.5mm; }
+  .sottotitolo { color: var(--grigio); font-size: 12pt; margin-bottom: 7mm; }
+  .nota { background: #f3f6fb; border-left: 3px solid var(--blu); padding: 2.5mm 4mm; margin: 3mm 0; }
+  .attenzione { background: #fff7e6; border-left: 3px solid #d08a00; padding: 2.5mm 4mm; margin: 3mm 0; }
+  .base { break-inside: avoid; margin: 2mm 0 6mm; display: grid; grid-template-columns: 44mm 1fr; column-gap: 6mm; }
+  .base > h3 { grid-column: 1 / 3; }
+  .figs { display: flex; flex-direction: column; gap: 2mm; }
+  .figs figure { margin: 0; text-align: center; }
+  .figs img { width: 42mm; height: 42mm; border: 1px solid #e1e5ea; border-radius: 2mm; background: #fff; }
+  .figs figcaption { font-size: 8.5pt; color: var(--grigio); }
+  .colonne { display: block; }
+  .tag { display: inline-block; font-size: 8.5pt; padding: 0.3mm 2mm; border-radius: 3mm; background: #eef2f8; color: #33465f; margin-right: 1.5mm; }
+  ol { margin: 1mm 0 2mm; padding-left: 5mm; }
+  ol li, ul li { margin: 0.6mm 0; }
+  kbd { font: 9pt Consolas, monospace; background: #f1f3f6; border: 1px solid #cfd5dd; border-bottom-width: 2px; border-radius: 1mm; padding: 0 1.2mm; }
+  .menu { font-weight: 600; color: #22446e; }
+  table { border-collapse: collapse; width: 100%; font-size: 9.5pt; margin: 3mm 0; break-inside: avoid; }
+  th, td { border: 1px solid #d7dce3; padding: 1.5mm 2mm; text-align: left; vertical-align: top; }
+  th { background: #f3f6fb; }
+  .legenda span { display: inline-flex; align-items: center; gap: 1.5mm; margin-right: 5mm; font-size: 9.5pt; }
+  .sw { display: inline-block; width: 9mm; height: 0; border-top: 2px solid; }
+  .schermata { width: 95mm; border: 1px solid #d7dce3; border-radius: 2mm; margin: 2mm 0 1mm; }
+  .didascalia { font-size: 9pt; color: var(--grigio); margin-bottom: 4mm; }
+  .copertina-fig { display: flex; gap: 3mm; margin: 6mm 0; }
+  .copertina-fig img { width: 42mm; height: 42mm; border: 1px solid #e1e5ea; border-radius: 2mm; }
+  .nelprogramma { background: #f4f9f4; border-left: 3px solid var(--verde); padding: 2mm 4mm; margin: 2mm 0; font-size: 9.5pt; }
+  .nelprogramma b:first-child { color: var(--verde); }
+  @media screen { body { padding-bottom: 10mm; } }
+  @media screen and (max-width: 700px) {
+    body { font-size: 15px; padding: 0 12px; }
+    h1 { font-size: 26px; }
+    .copertina-fig, .figs { flex-wrap: wrap; }
+    .copertina-fig img { width: calc(50% - 2mm); height: auto; aspect-ratio: 1; }
+    table { display: block; overflow-x: auto; }
+    img.schermata { max-width: 100%; height: auto; }
+    .base { display: block; } .figs { flex-direction: row; } .figs img { width: 40vw; height: 40vw; }
+  }
+</style>
+</head>
+<body>
+
+<h1>Le basi di partenza</h1>
+<div class="sottotitolo">Le forme da cui nascono quasi tutti i modelli: come si piegano, com’è fatto il loro schema delle pieghe e come disegnarle con Origami Diagrammer</div>
+
+<div class="copertina-fig">
+  <img src="fig/cp-preliminare.svg" alt=""><img src="fig/cp-uccello.svg" alt=""><img src="fig/cp-pesce.svg" alt=""><img src="fig/fold-uccello.svg" alt="">
+</div>
+
+<p>Una <b>base</b> è una forma piegata intermedia, con un certo numero di <b>punte</b> (o <i>lembi</i>) disposte in un
+certo modo. Molti modelli diversi partono dalla stessa base: la gru, l’uccello che sbatte le ali e tanti altri partono
+dalla base dell’uccello. Per questo i diagrammi spesso iniziano con “piega una base preliminare” senza spiegare come.
+Conoscere le basi, e sapere come sono fatte dentro, aiuta a leggere i diagrammi e a disegnarne di nuovi.</p>
+
+<p>Per ogni base trovi lo <b>schema delle pieghe</b> (il foglio riaperto, con le pieghe a valle e a monte), la
+<b>forma piegata</b>, i passi per piegarla e i suggerimenti per disegnarla nel programma. Tutte le figure sono state
+disegnate <b>con il programma</b>. Il progetto con tutte le figure è <code>basi-di-partenza.origami</code>:
+aprilo con <span class="menu">Apri…</span> per esaminarle (una figura per pagina).</p>
+
+<div class="legenda" style="margin-top:3mm">
+  <b style="margin-right:4mm">Legenda degli schemi:</b>
+  <span><i class="sw" style="border-top:2px dashed #000"></i>piega a valle</span>
+  <span><i class="sw" style="border-top:2px dashed #000;border-image:repeating-linear-gradient(90deg,#000 0 5px,transparent 5px 7px,#000 7px 8px,transparent 8px 10px) 1"></i>piega a monte</span>
+  <span><i class="sw" style="border-top:1px solid #000"></i>piega solo segnata</span>
+</div>
+
+<div class="nota"><b>Convenzioni.</b> Gli schemi sono visti con il <b>lato bianco verso l’alto</b>, cioè come il
+foglio all’inizio dei passi. Se guardi il foglio dall’altra parte, valli e monti si scambiano. Gli angoli del foglio sono
+sempre chiamati <b>A</b> (in alto a sinistra), <b>B</b>, <b>C</b> e <b>D</b>, in senso orario; il lato del foglio vale
+1. Negli schemi compaiono <b>solo le pieghe che restano piegate</b> nella base finita; le pieghe solo segnate (linee
+sottili continue) servono per prendere i riferimenti ma nella base restano piatte.</div>
+
+<h2>1. Riepilogo</h2>
+<table>
+  <tr><th>Base</th><th>Pieghe principali</th><th>Forma finita</th><th>Punte</th><th>Per esempio</th></tr>
+  <tr><td><b>Libro</b></td><td>una mediana</td><td>rettangolo 1 × ½</td><td>—</td><td>divisioni in parti uguali, biglietti</td></tr>
+  <tr><td><b>Armadio</b></td><td>due lati sulla mediana</td><td>rettangolo ½ × 1, due ante</td><td>—</td><td>scatole, cornici, base del mulino</td></tr>
+  <tr><td><b>Blintz</b></td><td>quattro angoli al centro</td><td>quadrato di lato ≈ 0,71</td><td>4 piccoli lembi</td><td>inferno (cocotte), basi “blintzate”</td></tr>
+  <tr><td><b>Aquilone</b></td><td>due lati sulla diagonale</td><td>aquilone lungo √2</td><td>1 molto acuta</td><td>cigno, punto di partenza del pesce</td></tr>
+  <tr><td><b>Bomba d’acqua</b></td><td>diagonali a valle, una mediana a monte</td><td>triangolo 1 × ½</td><td>4</td><td>bomba d’acqua, tulipano, coniglio gonfiabile</td></tr>
+  <tr><td><b>Preliminare</b></td><td>mediane a valle, una diagonale a monte</td><td>quadrato di lato ½</td><td>4</td><td>uccello, rana, giglio</td></tr>
+  <tr><td><b>Pesce</b></td><td>due pieghe di coniglio</td><td>rombo lungo √2</td><td>2 lunghe + 2 corte</td><td>pesci e animali a quattro punte</td></tr>
+  <tr><td><b>Uccello</b></td><td>preliminare + due pieghe a petalo</td><td>rombo lungo 1</td><td>4 uguali</td><td>gru, uccello che sbatte le ali</td></tr>
+</table>
+
+<p>Le basi formano delle <b>famiglie</b>: l’aquilone porta alla base del pesce; la preliminare porta a quelle
+dell’uccello e della rana; la bomba d’acqua e la preliminare hanno le stesse pieghe con valli e monti scambiati (una è l’altra
+“rovesciata”). Qualunque base si può anche <b>blintzare</b>: piegando prima gli angoli al centro si ottiene una base con
+il doppio dei lembi, in un foglio più piccolo.</p>
+
+<h2>2. Le basi semplici</h2>
+
+<div class="base">
+  <h3>Libro e armadio</h3>
+  <div class="figs">
+    <figure><img src="fig/cp-libro.svg" alt=""><figcaption>Libro: schema</figcaption></figure>
+    <figure><img src="fig/cp-armadio.svg" alt=""><figcaption>Armadio: schema</figcaption></figure>
+    <figure><img src="fig/fold-armadio.svg" alt=""><figcaption>Armadio piegato</figcaption></figure>
+  </div>
+  <div class="colonne">
+    <div><b>Libro</b>
+      <ol><li>Lato bianco in alto. Porta il lato sinistro sul lato destro e piega a valle.</li></ol>
+      <b>Armadio</b>
+      <ol><li>Piega a libro e riapri: la mediana resta segnata.</li>
+        <li>Porta il lato sinistro sulla mediana (valle).</li>
+        <li>Porta il lato destro sulla mediana (valle). I due lati si incontrano al centro come le ante di un armadio.</li></ol>
+    </div>
+    <div class="nelprogramma"><b>Nel programma.</b> Disegna il foglio con il <b>Rettangolo</b> (<kbd>R</kbd>) tenendo
+      premuto <kbd>Ctrl</kbd> per avere un quadrato. La mediana si ottiene con <b>Costruisci</b> (<kbd>G</kbd>) →
+      <i>2 · Punto su punto</i>, cliccando su A e poi su B. Le linee dei quarti con la stessa costruzione, portando il
+      lato sulla mediana: <i>3 · Linea su linea</i>.</div>
+  </div>
+</div>
+
+<div class="base">
+  <h3>Blintz</h3>
+  <div class="figs">
+    <figure><img src="fig/cp-blintz.svg" alt=""><figcaption>Schema</figcaption></figure>
+    <figure><img src="fig/fold-blintz.svg" alt=""><figcaption>Piegata</figcaption></figure>
+  </div>
+  <div class="colonne">
+    <div><ol>
+      <li>Segna le due diagonali (piega e riapri): si incrociano al centro.</li>
+      <li>Porta i quattro angoli al centro (quattro pieghe a valle).</li></ol>
+      <p>Il risultato è un quadrato ruotato di 45°, di area metà e lato 1/√2 ≈ 0,71. Ripetendo il blintz dall’altra parte
+      e piegando a metà si ottiene l’<i>inferno</i> (la cocotte dei bambini).</p></div>
+    <div class="nelprogramma"><b>Nel programma.</b> Le quattro valli uniscono i punti medi dei lati: con
+      <b>Costruisci</b> → <i>1 · Per due punti</i> cliccando su due punti medi, oppure con la <b>Linea</b> (<kbd>L</kbd>),
+      che si aggancia ai punti medi. Per le diagonali scegli lo stile <i>Piega segnata</i> nei pulsanti di stile.</div>
+  </div>
+</div>
+
+<div class="base">
+  <h3>Aquilone</h3>
+  <div class="figs">
+    <figure><img src="fig/cp-aquilone.svg" alt=""><figcaption>Schema</figcaption></figure>
+    <figure><img src="fig/fold-aquilone.svg" alt=""><figcaption>Piegata (A in alto)</figcaption></figure>
+  </div>
+  <div class="colonne">
+    <div><ol>
+      <li>Segna la diagonale AC (piega e riapri).</li>
+      <li>Porta il lato AB sulla diagonale e piega a valle.</li>
+      <li>Porta il lato AD sulla diagonale e piega a valle.</li></ol>
+      <p>Ogni piega divide a metà l’angolo di 45° tra lato e diagonale: forma un angolo di <b>22,5°</b>. Le pieghe
+      arrivano sui lati BC e CD a √2 − 1 ≈ 0,414 dagli angoli B e D. La punta A diventa molto acuta (45°).</p></div>
+    <div class="nelprogramma"><b>Nel programma.</b> Le due pieghe di questo schema sono state create proprio così:
+      <b>Costruisci</b> → <i>3 · Linea su linea</i>, clic sul lato AB, clic sulla diagonale, poi clic vicino alla
+      soluzione interna (le soluzioni sono due: le due bisettrici). Lo stesso risultato si ha con la
+      <b>Bisettrice</b> (<kbd>I</kbd>) o con la <b>Linea</b> tenendo <kbd>Ctrl</kbd>, con il passo dell’angolo a 22,5°.</div>
+  </div>
+</div>
+
+<h2>3. Le basi a quattro punte</h2>
+
+<div class="base">
+  <h3>Bomba d’acqua (base triangolare)</h3>
+  <div class="figs">
+    <figure><img src="fig/cp-bomba.svg" alt=""><figcaption>Schema</figcaption></figure>
+    <figure><img src="fig/fold-bomba.svg" alt=""><figcaption>Piegata</figcaption></figure>
+  </div>
+  <div class="colonne">
+    <div><ol>
+      <li>Lato bianco in alto: segna le due diagonali a valle.</li>
+      <li>Gira il foglio e segna la mediana orizzontale a valle (dal lato bianco è una piega a monte). Rigira il foglio.</li>
+      <li>Spingi i punti medi dei lati sinistro e destro verso l’interno e verso il basso: il foglio si chiude lungo le
+        pieghe in un triangolo, con due lembi per parte.</li></ol>
+      <p>Il triangolo ha base 1 e altezza ½; il centro del foglio è il vertice in alto.</p></div>
+    <div class="nelprogramma"><b>Nel programma.</b> Diagonali e mediane: <b>Linea</b> agganciata agli angoli e ai punti
+      medi. Scegli lo stile (valle, monte, segnata) <i>prima</i> di disegnare; per cambiarlo dopo, seleziona la linea e
+      clicca lo stile nelle proprietà. <kbd>M</kbd> scambia valle ↔ monte in tutta la selezione.</div>
+  </div>
+</div>
+
+<div class="attenzione"><b>Perché una mediana è solo segnata?</b> Al centro del foglio si incontrano otto pieghe. Se
+fossero tutte piegate, quattro a valle e quattro a monte, la base non si potrebbe appiattire: in ogni vertice interno il
+numero di monti e quello di valli devono differire di 2 (<i>teorema di Maekawa</i>). Nella base finita infatti una delle
+due mediane resta piatta, all’interno di un lembo: si piega solo per prendere il riferimento. Lo stesso vale per una
+diagonale nella base preliminare.</div>
+
+<div class="base">
+  <h3>Preliminare (base quadrata)</h3>
+  <div class="figs">
+    <figure><img src="fig/cp-preliminare.svg" alt=""><figcaption>Schema</figcaption></figure>
+    <figure><img src="fig/fold-preliminare.svg" alt=""><figcaption>Piegata (lato aperto in basso)</figcaption></figure>
+  </div>
+  <div class="colonne">
+    <div><ol>
+      <li>Lato bianco in alto: segna le due mediane a valle.</li>
+      <li>Gira il foglio e segna le due diagonali a valle (dal lato bianco sono pieghe a monte). Rigira il foglio.</li>
+      <li>Avvicina i quattro angoli in basso: il foglio si chiude in un quadrato di lato ½, appoggiato su una punta, con
+        il centro del foglio in alto e tutti gli angoli in basso (il lato aperto).</li></ol>
+      <p>È la base della bomba d’acqua “rovesciata”: le stesse pieghe, con monti e valli scambiati. Da qui partono la
+      base dell’uccello e quella della rana.</p></div>
+    <div class="nelprogramma"><b>Nel programma.</b> Parti da una copia dello schema della bomba d’acqua: seleziona tutte
+      le pieghe e premi <kbd>M</kbd> per scambiare valli e monti. Poi cambia i tipi che si scambiano di ruolo: la mediana
+      segnata diventa una valle e una delle due diagonali diventa <i>segnata</i> (vedi il riquadro qui sopra).</div>
+  </div>
+</div>
+
+<h2>4. Le basi con la piega di coniglio e la piega a petalo</h2>
+
+<div class="base">
+  <h3>Pesce</h3>
+  <div class="figs">
+    <figure><img src="fig/cp-pesce.svg" alt=""><figcaption>Schema</figcaption></figure>
+    <figure><img src="fig/fold-pesce.svg" alt=""><figcaption>Piegata (A in alto)</figcaption></figure>
+  </div>
+  <div class="colonne">
+    <div><ol>
+      <li>Segna la diagonale AC.</li>
+      <li>Segna le pieghe dell’aquilone da A (piega e riapri) e poi quelle da C. Si incrociano in due punti, uno vicino
+        a B e uno vicino a D.</li>
+      <li><b>Piega di coniglio</b> sull’angolo B: richiudi le pieghe dell’aquilone da A e da C insieme; l’angolo B si
+        alza in una piccola punta, piegata a metà, che si appiattisce verso A.</li>
+      <li>Ripeti sull’angolo D.</li></ol>
+      <p>Il risultato è un rombo lungo quanto la diagonale (√2), con due punte lunghe (A e C) e due piccole pinne
+      (B e D) al centro, rivolte verso A.</p></div>
+    <div class="nelprogramma"><b>Nel programma.</b> Usa lo strumento <b>Coniglio</b> (<kbd>O</kbd>): clic su A, B e
+      C, poi clic vicino al lato AB. Il programma crea le tre valli che si incontrano nell’incentro del triangolo ABC e
+      la piega a monte perpendicolare al lato scelto. Poi clic su A, D, C e vicino al lato AD. Questo schema è stato
+      disegnato proprio così, con due pieghe di coniglio.</div>
+  </div>
+</div>
+
+<div class="base">
+  <h3>Uccello (base della gru)</h3>
+  <div class="figs">
+    <figure><img src="fig/cp-uccello.svg" alt=""><figcaption>Schema</figcaption></figure>
+    <figure><img src="fig/fold-uccello.svg" alt=""><figcaption>Piegata: petali in alto, gambe in basso</figcaption></figure>
+  </div>
+  <div class="colonne">
+    <div><ol>
+      <li>Piega una base preliminare e mettila con il lato aperto in basso.</li>
+      <li>Porta i due bordi inferiori dello strato davanti sulla linea centrale (pieghe dell’aquilone).</li>
+      <li>Piega in giù il triangolo in alto, sopra i due lembi appena piegati. Apri i passi 2 e 3.</li>
+      <li><b>Piega a petalo</b>: solleva l’angolo in basso dello strato davanti lungo la piega orizzontale del passo 3;
+        i due lati rientrano lungo le pieghe del passo 2. Appiattisci.</li>
+      <li>Gira e ripeti i passi 2–4 dietro.</li></ol>
+      <p>Il risultato è un rombo lungo 1 e largo √2 − 1 ≈ 0,41, con quattro punte <b>lunghe uguali</b> (½): due petali
+      in alto e due gambe divise in basso. Per la gru le gambe diventano collo e coda.</p></div>
+    <div class="nelprogramma"><b>Nel programma.</b> Il rombo centrale ha i vertici sulle mediane, a √2/2 − ½ ≈ 0,207
+      dal centro. Con <b>Costruisci</b> → <i>3 · Linea su linea</i> crea le pieghe dell’aquilone da ogni angolo (lato
+      sulla diagonale): si incrociano esattamente sulle mediane nei vertici del rombo. Per misurare in frazioni del
+      lato, nelle proprietà del documento scegli <i>Unità delle quote → Frazioni del lato</i>.</div>
+  </div>
+</div>
+
+<div class="nota"><b>Nota sullo schema dell’uccello.</b> La base preliminare aveva le mediane intere. Nella base
+dell’uccello la loro metà esterna (dal bordo al rombo) si riapre: la piega a petalo la “consuma”. Per questo nello schema
+restano solo le metà interne. La diagonale AC è segnata ma piatta: passa al centro dei due petali.</div>
+
+<h2>5. Disegnare e verificare una base nel programma</h2>
+<ol>
+  <li><b>Il foglio.</b> Rettangolo (<kbd>R</kbd>) con <kbd>Ctrl</kbd> per il quadrato. Lo stile <i>Bordo carta</i> è il
+    contorno; il riempimento si imposta nelle proprietà.</li>
+  <li><b>I riferimenti.</b> Diagonali e mediane con la Linea (<kbd>L</kbd>), che si aggancia ad angoli, punti medi e
+    intersezioni. Con <kbd>Ctrl</kbd> l’angolo si blocca ai multipli del passo: 22,5° è il passo naturale per tutte
+    le basi di questa guida.</li>
+  <li><b>Le pieghe costruite.</b> Per le pieghe che nascono da un allineamento (“porta il lato sulla diagonale”) usa
+    <b>Costruisci</b> (<kbd>G</kbd>): il programma calcola la piega esatta. Le pieghe di coniglio hanno il loro strumento
+    (<kbd>O</kbd>).</li>
+  <li><b>Valle o monte.</b> Scegli lo stile prima di disegnare; dopo, selezionando le linee, puoi cambiare lo stile nelle
+    proprietà oppure premere <kbd>M</kbd> per scambiare valle e monte.</li>
+  <li><b>La verifica.</b> Senza nulla selezionato, nelle proprietà del documento, il pulsante
+    <span class="menu">Verifica piegabilità</span> controlla ogni vertice interno dello schema: un cerchio verde
+    indica che il vertice si può appiattire, uno rosso porta scritto il problema.</li>
+  <li><b>La forma piegata.</b> Per disegnare i passi, lo strumento <b>Piega lembo</b> (<kbd>F</kbd>) ribalta la parte
+    di foglio da un lato di una piega, dentro il riquadro del passo corrente (<kbd>S</kbd>).</li>
+</ol>
+
+<img class="schermata" src="fig/uso-verifica.png" alt="">
+<div class="didascalia">La verifica di piegabilità sullo schema della base dell’uccello: tutti i vertici interni sono
+verdi.</div>
+
+<p>La verifica applica due regole, valide in ogni vertice interno di uno schema che si piega in piano:</p>
+<ul>
+  <li><b>Maekawa</b>: il numero di pieghe a monte e quello delle pieghe a valle differiscono di 2 (per esempio 3 e 1,
+    oppure 4 e 2);</li>
+  <li><b>Kawasaki</b>: prendendo gli angoli tra le pieghe a giro, uno sì e uno no, la somma fa 180°.</li>
+</ul>
+<p>Le pieghe solo segnate contano per la regola di Kawasaki ma non per quella di Maekawa, perché nella forma finita
+restano piatte. Tutti gli schemi di questa guida superano la verifica; in più, per ognuno è stato controllato che
+riflettendo le facce lungo le pieghe si ottenga proprio la forma piegata mostrata accanto.</p>
+
+<h2>6. Se qualcosa non va</h2>
+<table>
+  <tr><th>Problema</th><th>Causa probabile</th><th>Che cosa fare</th></tr>
+  <tr><td>Cerchio rosso “numero dispari di pieghe”</td><td>Una piega termina nel vertice sbagliato, o manca un pezzo</td>
+    <td>Controlla che le linee arrivino esattamente nel punto: riavvicinale con l’aggancio attivo (senza <kbd>Alt</kbd>).</td></tr>
+  <tr><td>Cerchio rosso “Maekawa”</td><td>Una piega ha il tipo sbagliato</td>
+    <td>Seleziona la piega sospetta e premi <kbd>M</kbd>; ricorda che alcune pieghe vanno solo segnate.</td></tr>
+  <tr><td>Cerchio rosso “Kawasaki”</td><td>Un angolo non è esatto</td>
+    <td>Ricostruisci la piega con Costruisci invece di disegnarla a mano.</td></tr>
+  <tr><td>La piega costruita è quella sbagliata</td><td>La costruzione ha più soluzioni</td>
+    <td>Dopo l’ultimo clic, clicca vicino alla soluzione giusta (le altre sono in grigio).</td></tr>
+</table>
+
+</body>
+</html>

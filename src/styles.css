@@ -109,7 +109,7 @@ input.mini { width: 56px; margin-left: 6px; }
 #status-hint { margin-left: auto; color: var(--text); overflow: hidden; text-overflow: ellipsis; }
 #status-snap { color: #c0392b; }
 
-#modal { position: fixed; inset: 0; background: rgba(20, 30, 45, .35); display: flex; align-items: center; justify-content: center; z-index: 10; }
+#modal { position: fixed; inset: 0; background: rgba(20, 30, 45, .35); display: flex; align-items: center; justify-content: center; z-index: 16; }
 .modal-box { background: #fff; border-radius: 10px; padding: 18px 20px; width: 520px; max-height: 85vh; overflow-y: auto; box-shadow: 0 10px 40px rgba(0,0,0,.25); }
 .modal-box h2 { margin: 0 0 10px; font-size: 16px; }
 .modal-box .actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; }
@@ -118,6 +118,18 @@ input.mini { width: 56px; margin-left: 6px; }
 .modal-box table { border-collapse: collapse; width: 100%; }
 .modal-box td { padding: 3px 6px; border-bottom: 1px solid #eef0f3; vertical-align: top; }
 .modal-box td:first-child { white-space: nowrap; font-weight: 600; }
+
+/* menu di aiuto e visualizzatore delle guide */
+.help-menu { display: flex; flex-direction: column; gap: 8px; }
+.help-menu button { display: block; width: 100%; text-align: left; padding: 10px 12px; border-radius: 8px; white-space: normal; height: auto; }
+.help-menu button b { display: block; font-size: 14px; }
+.help-menu button small { color: var(--muted); }
+#guide { position: fixed; inset: 0; z-index: 15; background: #fff; display: flex; flex-direction: column; }
+#guide .guide-bar { display: flex; align-items: center; gap: 8px; padding: 6px 10px; background: var(--panel); border-bottom: 1px solid var(--border); }
+#guide .guide-bar .spacer { flex: 1; }
+#guide .guide-bar .short { display: none; }
+#guide-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+#guide iframe { flex: 1; width: 100%; border: 0; background: #fff; }
 
 #toast { pointer-events: none; position: fixed; bottom: 40px; left: 50%; transform: translateX(-50%); background: #24303d; color: #fff; padding: 8px 16px; border-radius: 8px; z-index: 20; }
 

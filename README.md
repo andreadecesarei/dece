@@ -86,6 +86,11 @@ Editor per Windows per disegnare **diagrammi origami** ed esportarli in **SVG** 
   ha il formato pagina del documento e il testo resta selezionabile.
 - **Esportazione PNG** (Ctrl+G) a 96, 150, 300 o 600 dpi, pagina corrente o tutte le pagine.
 - Progetti salvati in formato `.origami` (JSON), annulla/ripeti, copia/incolla anche tra pagine, specchia/ruota la selezione.
+- **Aiuto** (pulsante `?` o F1): guida rapida e due guide illustrate, consultabili dentro l'app anche su Android.
+  Dal visualizzatore, **Apri le figure nel programma** carica le figure della guida come progetto.
+  - *Gli assiomi di Huzita–Hatori* — [PDF](docs/guida-assiomi/guida-assiomi.pdf)
+  - *Le basi di partenza* (libro, armadio, blintz, aquilone, bomba d'acqua, preliminare, pesce, uccello): schemi delle
+    pieghe verificati con Maekawa e Kawasaki, forme piegate, passi e come disegnarle — [PDF](docs/guida-basi/guida-basi.pdf)
 
 ## Scorciatoie principali
 
@@ -107,7 +112,7 @@ Editor per Windows per disegnare **diagrammi origami** ed esportarli in **SVG** 
 | Ctrl+E / Ctrl+Maiusc+E | Esporta SVG pagina / multipagina |
 | Ctrl+P | Esporta PDF |
 | Rotellina, tasto centrale o Spazio+trascina | Zoom, spostamento vista |
-| F1 | Guida rapida |
+| F1 | Aiuto: guida rapida e guide illustrate |
 
 ## Versione Android
 
@@ -172,5 +177,7 @@ scaricabili dagli artifact dell'esecuzione.
   verifica di piegabilità, importazione ed esportazione PNG.
 - `src/js/app.js` — editor: strumenti, aggancio, pannelli, pagine, file.
 - `src/js/mobile.js`, `src/mobile.css` — interfaccia touch (gesti, cassetti, pulsanti dei modificatori, salvataggio automatico).
+- `docs/guida-*/` — guide illustrate: `genera-figure.js` disegna le figure con il programma, `genera-pdf.js` crea il PDF;
+  `node docs/copia-guide.js` le copia in `src/guide/` (incluse nelle app).
 - `src/js/native-android.js` — ponte verso Android; `android/` — progetto Capacitor con il plugin
   `OrigamiFilesPlugin.java` (selettore di file e stampa/PDF).

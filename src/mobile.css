@@ -129,3 +129,7 @@ html.mobile .preset-grid .preset-chip { min-height: 44px; }
   html.mobile .m-quick-row .preset-chip, html.mobile .m-quick-row .sym-chip, html.mobile .m-quick-more { min-height: 36px; }
   html.mobile .m-quick-row .preset-chip span { display: none; }
 }
+html.mobile #guide { padding: var(--sat) 0 var(--sab); }
+html.mobile #guide .guide-bar .long { display: none; }
+html.mobile #guide .guide-bar .short { display: inline; }
+html.mobile #guide .guide-bar button { min-height: 40px; }

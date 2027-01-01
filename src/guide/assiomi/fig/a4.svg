@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8" standalone="no"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="140mm" height="140mm" viewBox="0 0 140 140" version="1.1">
+<title>Assiomi di Huzita–Hatori - 4 · Perpendicolare per un punto</title>
+<rect x="0" y="0" width="140" height="140" fill="#ffffff"/>
+<g id="content">
+<g><path d="M 20 20 L 120 20 L 120 120 L 20 120 Z" fill="#ffffff" stroke="none"/><path d="M 20 20 L 120 20 L 120 120 L 20 120 Z" stroke="#000000" stroke-width="0.5" fill="none" stroke-linecap="round" stroke-linejoin="round"/></g>
+<g><path d="M 20 110 L 120 50" stroke="#2f6fde" stroke-width="0.45" fill="none" stroke-linecap="round" stroke-linejoin="round"/></g>
+<g><path d="M 53.25 48 A 1.25 1.25 0 1 1 50.75 48 A 1.25 1.25 0 1 1 53.25 48 Z" fill="#d0342c" stroke="none"/><path d="M 53.25 48 A 1.25 1.25 0 1 1 50.75 48 A 1.25 1.25 0 1 1 53.25 48 Z" stroke="#d0342c" stroke-width="0.25" fill="none" stroke-linecap="round" stroke-linejoin="round"/></g>
+<g><text x="24" y="105" font-family="Arial, Helvetica, sans-serif" font-size="4.6" font-weight="bold" fill="#000000" text-anchor="start" xml:space="preserve"><tspan x="24" y="105">L</tspan></text></g>
+<g><text x="46" y="45" font-family="Arial, Helvetica, sans-serif" font-size="4.6" font-weight="bold" fill="#000000" text-anchor="middle" xml:space="preserve"><tspan x="46" y="45">P</tspan></text></g>
+<g><path d="M 35.2 20 L 95.2 120" stroke="#000000" stroke-width="0.35" fill="none" stroke-dasharray="3 1.5" stroke-linecap="butt" stroke-linejoin="round"/></g>
+</g>
+</svg>

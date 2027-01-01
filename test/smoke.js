@@ -677,6 +677,38 @@ function assert(cond, msg) { if (!cond) throw new Error('FALLITO: ' + msg); cons
     await page.keyboard.press('Escape');
   }
 
+  // ---- menu di aiuto e guide illustrate
+  {
+    await page.keyboard.press('Escape');
+    await page.evaluate(() => { OD.app.st.dirty = false; });
+    await page.keyboard.press('F1');
+    assert(await page.isVisible('#modal .help-menu'), 'F1 apre il menu di aiuto');
+    const voci = await page.$$eval('#modal [data-help]', bs => bs.map(b => b.dataset.help));
+    assert(voci.join(',') === 'quick,assiomi,basi', 'menu di aiuto: guida rapida, assiomi, basi');
+    await page.click('#modal [data-help="quick"]');
+    assert(await page.isVisible('#modal table'), 'guida rapida dal menu');
+    await page.click('#modal [data-help-back]');
+    assert(await page.isVisible('#modal .help-menu'), 'ritorno al menu di aiuto');
+    for (const [k, titolo, pagine] of [['assiomi', 'Gli assiomi di Huzita–Hatori', 11], ['basi', 'Le basi di partenza', 16]]) {
+      if (!(await page.isVisible('#modal .help-menu'))) await page.evaluate(() => OD.app.showHelp());
+      await page.click(`#modal [data-help="${k}"]`);
+      assert(await page.isVisible('#guide') && !(await page.isVisible('#modal')), `la guida ${k} si apre`);
+      const fr = page.frame({ url: new RegExp(`guide/${k}/index.html`) });
+      await fr.waitForLoadState('load');
+      assert((await fr.textContent('h1')).trim() === titolo, `titolo della guida ${k}`);
+      const img = await fr.$$eval('img', is => ({ n: is.length, rotte: is.filter(i => !i.complete || !i.naturalWidth).length }));
+      assert(img.n > 5 && img.rotte === 0, `figure della guida ${k} caricate (${img.n}, rotte ${img.rotte})`);
+      assert(!(await fr.content()).includes('.origami</code>'), `la guida ${k} nell'app non rimanda a Apri…`);
+      await page.click('#guide-open');
+      await page.waitForFunction((t) => OD.app.st.doc.pages.length > 5 && document.getElementById('guide').classList.contains('hidden'), null, { timeout: 3000 });
+      const n = await page.evaluate(() => OD.app.st.doc.pages.length);
+      assert(n === pagine, `figure della guida ${k} aperte come progetto (${n} pagine)`);
+    }
+    await page.evaluate(() => OD.app.openGuide('basi'));
+    await page.keyboard.press('Escape');
+    assert(!(await page.isVisible('#guide')), 'Esc chiude la guida');
+  }
+
   assert(errors.length === 0, 'nessun errore in console' + (errors.length ? ': ' + errors.join(' | ') : ''));
   await browser.close();
   console.log('\nTutti i test superati.');

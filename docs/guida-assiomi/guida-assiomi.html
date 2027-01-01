@@ -2,6 +2,7 @@
 <html lang="it">
 <head>
 <meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Gli assiomi di Huzita–Hatori con Origami Diagrammer</title>
 <style>
   @page { size: A4; margin: 16mm 15mm 16mm 15mm; }
@@ -35,6 +36,15 @@
   .copertina-fig { display: flex; gap: 4mm; margin: 6mm 0; }
   .copertina-fig img { width: 42mm; height: 42mm; border: 1px solid #e1e5ea; border-radius: 2mm; }
   .formula { font-family: "Cambria Math", "Times New Roman", serif; font-size: 11.5pt; }
+  @media screen and (max-width: 700px) {
+    body { font-size: 15px; padding: 0 12px; }
+    h1 { font-size: 26px; }
+    .copertina-fig, .figs { flex-wrap: wrap; }
+    .copertina-fig img { width: calc(50% - 2mm); height: auto; aspect-ratio: 1; }
+    table { display: block; overflow-x: auto; }
+    img.schermata { max-width: 100%; height: auto; }
+    .assioma, .due { display: block; } .assioma img, .fig img { width: 70vw; height: 70vw; }
+  }
 </style>
 </head>
 <body>
@@ -51,9 +61,6 @@ strumento Costruisci, cliccando sui punti e sulle linee come descritto nelle pag
 figure è <code>assiomi-huzita-hatori.origami</code>: aprilo con <span class="menu">Apri…</span> per provare le
 costruzioni (una figura per pagina).</p>
 
-<div class="nota"><b>Una curiosità sul nome.</b> Gli assiomi prendono il nome dal matematico italo-giapponese
-<b>Humiaki Huzita</b> e dal giapponese <b>Koshiro Hatori</b>, con una sola “t”. Hattori Hanzō è invece il celebre
-samurai e ninja del periodo Sengoku: con l’origami non c’entra, anche se una piega netta ha qualcosa di una lama.</div>
 
 <div class="legenda" style="margin-top:4mm">
   <b style="margin-right:4mm">Legenda delle figure:</b>

@@ -41,7 +41,7 @@
     </div>
     <div class="spacer"></div>
     <button id="btn-update" class="hidden" title="Cerca e installa l'ultima versione pubblicata su GitHub">Aggiorna…</button>
-    <button data-cmd="help" title="Guida rapida (F1)">?</button>
+    <button data-cmd="help" title="Aiuto: guida rapida e guide (F1)">?</button>
   </header>
 
   <div id="main">
@@ -135,6 +135,15 @@
     <div class="modal-box">
       <div id="modal-content"></div>
     </div>
+  </div>
+  <div id="guide" class="hidden">
+    <div class="guide-bar">
+      <b id="guide-title"></b>
+      <span class="spacer"></span>
+      <button id="guide-open" class="accent" title="Apre le figure della guida come nuovo progetto"><span class="long">Apri le figure nel programma</span><span class="short">Apri figure</span></button>
+      <button id="guide-close" title="Chiudi la guida (Esc)">Chiudi<span class="long"> ✕</span></button>
+    </div>
+    <iframe id="guide-frame" title="Guida"></iframe>
   </div>
   <div id="toast" class="hidden"></div>
   <input type="file" id="file-input" accept=".origami,.json" class="hidden">
